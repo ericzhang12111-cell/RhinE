@@ -3,6 +3,12 @@
 Newest version first. Download any version from [Releases](https://github.com/ericzhang12111-cell/RhinE/releases).
 最新版本在最上面；各版本可在 Releases 页面下载。
 
+## 2.4.2 — 2026-11-30
+
+**Fixed · 修复**
+- Fixed an `Index is out of bounds` error in the Archive view when the library changed while re-indexing (#55): the new
+  handle list is now swapped in only when the worker's updated catalog arrives, and handle lookups check bounds. 修复曲库在重新索引过程中发生变动时曲库视图报 `Index is out of bounds` 的问题（#55）：现在仅在后台索引返回新目录时才同步切换曲目句柄列表，并为句柄下标访问加上边界检查。
+
 ## 2.4.1 — 2026-11-25
 
 **Fixed · 修复**

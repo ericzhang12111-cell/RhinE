@@ -20,7 +20,8 @@ const LIB = { albums: [], groups: [], live: false, gen: 0, tracks: 0, ms: null, 
 const LIB_LISTENERS = [];   // fn(kind): "catalog" when the albums or groups changed, "cover" when a thumbnail arrived
 const LIB_DB = fb.ProfilePath + "audio-archive-cache\\library.db";
 const THUMB_PX = SCALE > 1.25 ? 512 : 256;
-let libHandles = null, libWorker = null, libTimer = 0;
+let libHandles = null, libPendingHandles = null, libWorker = null, libTimer = 0;
+const libHandleAt = i => libHandles && i >= 0 && i < libHandles.Count ? libHandles[i] : null;
 const libNotify = kind => LIB_LISTENERS.forEach(f => f(kind));
 
 function libStart() {
@@ -62,7 +63,7 @@ function libIndex(fresh = false) {
         list = fb.GetLibraryItems();
     }
     LIB.source = list && list.Count ? "library" : "playlists";
-    const gen = ++LIB.gen, post = handles => { libHandles = handles; libWorker.postMessage({ type: "index", gen, handles, fresh: fresh === true, thumb: THUMB_PX }); };
+    const gen = ++LIB.gen, post = handles => { if (gen !== LIB.gen) return; libPendingHandles = { gen, handles }; libWorker.postMessage({ type: "index", gen, handles, fresh: fresh === true, thumb: THUMB_PX }); };
     withCueTracks(LIB.source === "library" ? list : playlistItems(), gen, post);
 }
 
@@ -187,6 +188,7 @@ function on_playlists_changed() { plDirty(); playlistsChanged(); }
 function libMessage(m) {
     if (m.gen !== LIB.gen) return;
     if (m.type === "catalog") {
+        if (libPendingHandles && libPendingHandles.gen === m.gen) { libHandles = libPendingHandles.handles; libPendingHandles = null; }
         LIB.live = true; LIB.tracks = m.tracks; LIB.ms = m.ms;
         thumbPending.clear(); thumbAsked = "";
         setAlbums(m.albums, m.items, m.folders);
@@ -394,7 +396,7 @@ function groupAlbums() {
     const words = LIB.filter ? LIB.filter.split(/\s+/) : null;
     const fav = by === "favourites" ? favFlags(libHandles) : null, idx = a => a.idx || [];   // (no idx before the worker has run)
     const dirFav = fav && libHandles && [...favAlbums()].some(k => k.startsWith(FOLDER_KEY));
-    const inDir = a => dirFav && idx(a).length > 0 && isFavAlbum(folderKeyOf(libHandles[idx(a)[0]].Path));
+    const inDir = a => { const h = dirFav && idx(a).length > 0 ? libHandleAt(idx(a)[0]) : null; return !!h && isFavAlbum(folderKeyOf(h.Path)); };
     const inFav = a => (a.album ? !!fav[idx(a)[0]] || isFavAlbum(a.album) : isFavAlbum(a.key) || idx(a).some(i => fav[i])) || inDir(a);
     const R = !online && ratingsOn() ? libRatings() : null;
     const rateOf = a => { let s = 0, n = 0; for (const i of idx(a)) if (R[i]) { s += R[i]; n++; } return n ? Math.round(s / n * 10) / 10 : 0; };
@@ -452,13 +454,13 @@ function albumHandles(a) {
     a = albumOf(a);
     if (!LIB.live || !a || !a.idx || !libHandles) return null;
     const list = fb.CreateHandleList();
-    for (const i of a.idx) list.Add(libHandles[i]);
+    for (const i of a.idx) { const h = libHandleAt(i); if (h) list.Add(h); }
     list.OrderByFormat(a.folder ? TF_PATH_ORDER : TF_TRACK_ORDER, 1);
     return list;
 }
-const albumFirst = a => LIB.live && a && a.idx && libHandles ? libHandles[a.idx[0]] : null;
+const albumFirst = a => LIB.live && a && a.idx && a.idx.length ? libHandleAt(a.idx[0]) : null;
 // a track item's own track (null for an album, and for an item with no library tracks behind it, such as an online one)
-const itemTrack = a => a && a.album && a.idx && LIB.live && libHandles ? libHandles[a.idx[0]] : null;
+const itemTrack = a => a && a.album && a.idx && a.idx.length && LIB.live ? libHandleAt(a.idx[0]) : null;
 
 // ------------------------------------------------------------------------------------------------------ covers
 // Thumbnails are keyed by album (a track item uses its album's: a.cover). THUMB_MAX grows with what the cover grid

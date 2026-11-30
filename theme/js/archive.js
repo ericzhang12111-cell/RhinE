@@ -162,7 +162,7 @@ function placeSelection(key) {
     // across ALBUMS / TRACKS / FOLDERS the selection moves to what holds the item's first track (or to that track); an
     // online case's to the case of the same list holding its first song (lib/onlarchive.js)
     const was = !want ? null : onl ? ONLA.map.get(want) : want.startsWith("t|") ? LIB.items.find(t => t.key === want) : want.startsWith(FOLDER_KEY) ? LIB.folderMap.get(want) : LIB.albumMap.get(want);
-    const alt = onl ? onlaKeyIn(was, itemUnit()) : was && was.idx && libHandles && LIB.live ? itemKeyOf(libHandles[was.idx[0]]) : "";
+    const alt = onl ? onlaKeyIn(was, itemUnit()) : was && was.idx && was.idx.length && LIB.live ? itemKeyOf(libHandleAt(was.idx[0])) : "";
     let at = null, hit = "";
     for (const k of [want, alt, key]) if (k) for (let gi = 0; gi < R.length && !at; gi++) { const i = R[gi].albums.findIndex(a => a.key === k); if (i >= 0) { at = [gi, i]; hit = k; } }
     // An online case is kept as wanted until GROUP › ONLINE has read its lists through (ONLA.state "ready"): the copy on
@@ -174,6 +174,7 @@ function placeSelection(key) {
     AR.group = at ? at[0] : clamp(AR.group, 0, Math.max(0, R.length - 1));
     AR.rows.clear(); AR.ticks.clear(); AR.selKey.clear();
     AR.tracks.key = "";
+    AR.list = null;
     if (R.length) {
         const r = rowState(AR.group);
         if (at) { r.sel = at[1]; r.scroll.x = r.scroll.to = scrollTarget(r.sel, R[AR.group]); }
@@ -1688,6 +1689,7 @@ function playAlbum(at) {
     plman.ActivePlaylist = pl;
     plman.ExecutePlaylistDefaultAction(pl, i);
     AR.tracks.key = "";
+    AR.list = null;
 }
 // An online case (lib/onlarchive.js) plays its album's songs from row `at` (default: a track case's own song, else the
 // first), a list case the whole list, in "NetEase · Archive" (onlaPlay starts the bridge first when it is not running);
