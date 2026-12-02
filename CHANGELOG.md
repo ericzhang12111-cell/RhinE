@@ -3,6 +3,15 @@
 Newest version first. Download any version from [Releases](https://github.com/ericzhang12111-cell/RhinE/releases).
 最新版本在最上面；各版本可在 Releases 页面下载。
 
+## 2.4.3 — 2026-12-01
+
+**Fixed · 修复**
+- The installer, uninstaller and in-theme updater now close foobar2000 with `/exit` before falling back to closing the
+  window (#56), so updating works even when foobar2000 is set to minimise to the notification area on close or is already
+  hidden in the tray. 安装、卸载与主题内更新程序现在优先使用 `/exit` 正常退出 foobar2000，再回退到关闭窗口（#56），即使开启了“关闭时隐藏到托盘”或窗口已在托盘中，更新也不会再超时中止。
+- When an automatic update fails (`-Yes`), the updater console now pauses before closing so error messages stay visible
+  instead of disappearing immediately (#56). 自动更新失败时，更新控制台窗口现在会暂停等待按回车再关闭，不再一闪而过，方便查看报错信息（#56）。
+
 ## 2.4.2 — 2026-11-30
 
 **Fixed · 修复**

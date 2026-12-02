@@ -24,7 +24,8 @@ $ErrorActionPreference = 'Stop'
 $zh = (Get-UICulture).Name -like 'zh*'
 function T($en, $cn) { if ($zh) { $cn } else { $en } }
 function Say($msg, $colour = 'Gray') { Write-Host $msg -ForegroundColor $colour }
-function Done($code) { if (-not $Yes) { Write-Host ''; Read-Host (T 'Press Enter to close' '按回车键关闭') | Out-Null }; exit $code }
+function Can-Prompt { try { [Environment]::UserInteractive -and -not [Console]::IsInputRedirected } catch { $false } }
+function Done($code) { if ((-not $Yes -or $code -ne 0) -and (Can-Prompt)) { Write-Host ''; Read-Host (T 'Press Enter to close' '按回车键关闭') | Out-Null }; exit $code }
 function Fail($msg) {
     Say "update: $msg" Red
     Say (T "You can also update by hand: https://github.com/$Repo/releases" "也可以手动更新：https://github.com/$Repo/releases") Yellow

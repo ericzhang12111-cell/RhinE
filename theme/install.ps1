@@ -83,15 +83,30 @@ function Get-Windows($procId) {
     $found
 }
 function Get-Running($exePath) { Get-CimInstance Win32_Process -Filter "Name='foobar2000.exe'" | Where-Object { $_.ExecutablePath -eq $exePath } }
-# closes foobar2000 the way its window's close button does (it saves its configuration); dialogs are closed first
+# closes foobar2000 via /exit (also works when close-to-tray is enabled), falling back to CloseMainWindow; dialogs are closed first
 function Stop-Foobar($exePath) {
-    foreach ($r in @(Get-Running $exePath)) {
+    $running = @(Get-Running $exePath)
+    if (-not $running.Count) { return $true }
+    foreach ($r in $running) {
         $w = Get-Windows $r.ProcessId
         foreach ($h in $w.Keys) { if ($w[$h].Class -eq '#32770') { [void][AudioArchive.Win]::PostMessageW($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) } }
-        Start-Sleep -Milliseconds 500
-        $p = Get-Process -Id $r.ProcessId -ErrorAction SilentlyContinue
-        if ($p) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { return $false } }
     }
+    Start-Sleep -Milliseconds 500
+    $running = @(Get-Running $exePath)
+    if (-not $running.Count) { return $true }
+    $exitProc = $null
+    try { $exitProc = Start-Process -FilePath $exePath -ArgumentList '/exit' -PassThru } catch { }
+    foreach ($r in $running) {
+        $p = Get-Process -Id $r.ProcessId -ErrorAction SilentlyContinue
+        if ($p -and -not $p.WaitForExit(15000)) {
+            [void]$p.CloseMainWindow()
+            if (-not $p.WaitForExit(5000)) {
+                if ($exitProc) { [void]$exitProc.WaitForExit(5000) }
+                return $false
+            }
+        }
+    }
+    if ($exitProc) { [void]$exitProc.WaitForExit(5000) }
     $true
 }
 function Test-X64($exePath) {

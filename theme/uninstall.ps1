@@ -45,12 +45,22 @@ $exe = (Resolve-Path $exe).Path
 $Foobar = Split-Path $exe
 $profileDir = Get-ProfileDir $Foobar
 if (-not (Ask (T "Remove RhinE from $Foobar ?" "从 $Foobar 卸载 RhinE 吗？"))) { exit 1 }
-$running = Get-CimInstance Win32_Process -Filter "Name='foobar2000.exe'" | Where-Object { $_.ExecutablePath -eq $exe }
-if ($running) {
+$running = @(Get-CimInstance Win32_Process -Filter "Name='foobar2000.exe'" | Where-Object { $_.ExecutablePath -eq $exe })
+if ($running.Count) {
     if (-not (Ask (T 'foobar2000 is running. Close it now?' 'foobar2000 正在运行。现在关闭它吗？'))) { Fail (T 'close foobar2000 and run this again.' '请关闭 foobar2000 后重新运行。') }
-    $p = Get-Process -Id $running.ProcessId
-    [void]$p.CloseMainWindow()
-    if (-not $p.WaitForExit(20000)) { Fail (T 'foobar2000 did not close (a dialog may be open). Close it and run this again.' 'foobar2000 没有关闭（可能有对话框开着）。请手动关闭后重新运行。') }
+    $exitProc = $null
+    try { $exitProc = Start-Process -FilePath $exe -ArgumentList '/exit' -PassThru } catch { }
+    foreach ($r in $running) {
+        $p = Get-Process -Id $r.ProcessId -ErrorAction SilentlyContinue
+        if ($p -and -not $p.WaitForExit(15000)) {
+            [void]$p.CloseMainWindow()
+            if (-not $p.WaitForExit(5000)) {
+                if ($exitProc) { [void]$exitProc.WaitForExit(5000) }
+                Fail (T 'foobar2000 did not close (a dialog may be open). Close it and run this again.' 'foobar2000 没有关闭（可能有对话框开着）。请手动关闭后重新运行。')
+            }
+        }
+    }
+    if ($exitProc) { [void]$exitProc.WaitForExit(5000) }
 }
 
 # ------------------------------------------------------------------------------------------------ restore configuration
