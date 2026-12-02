@@ -1,13 +1,15 @@
 {
- "version": "2.4.2",
- "tag": "v2.4.2",
- "date": "2026-11-30",
+ "version": "2.4.3",
+ "tag": "v2.4.3",
+ "date": "2026-12-01",
  "notes": {
   "en": [
-   "Fixed an Index is out of bounds error in the Archive view when the library changed while re-indexing (#55): the new handle list is now swapped in only when the worker's updated catalog arrives, and handle lookups check bounds."
+   "The installer, uninstaller and in-theme updater now close foobar2000 with /exit before falling back to closing the window (#56), so updating works even when foobar2000 is set to minimise to the notification area on close or is already hidden in the tray.",
+   "When an automatic update fails (-Yes), the updater console now pauses before closing so error messages stay visible instead of disappearing immediately (#56)."
   ],
   "zh": [
-   "修复曲库在重新索引过程中发生变动时曲库视图报 Index is out of bounds 的问题（#55）：现在仅在后台索引返回新目录时才同步切换曲目句柄列表，并为句柄下标访问加上边界检查。"
+   "安装、卸载与主题内更新程序现在优先使用 /exit 正常退出 foobar2000，再回退到关闭窗口（#56），即使开启了“关闭时隐藏到托盘”或窗口已在托盘中，更新也不会再超时中止。",
+   "自动更新失败时，更新控制台窗口现在会暂停等待按回车再关闭，不再一闪而过，方便查看报错信息（#56）。"
   ]
  }
 }
