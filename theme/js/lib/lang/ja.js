@@ -394,4 +394,13 @@ I18N["ja"] = {
     "Fan-made looks built around one character: colours, case, icons, ring, wallpapers and more. Downloaded on request, kept apart from the theme.": "一人のキャラクターをテーマにしたファンメイドの外観：配色、ケース、アイコン、リング、壁紙など。必要なときにダウンロードし、テーマ本体とは別に保存されます。", "DOWNLOAD · {0}": "ダウンロード · {0}", "FAILED · TRY AGAIN": "失敗 · 再試行", "INSTALLED": "インストール済み", "INSTALLING…": "インストール中…", "DOWNLOADING {0} %": "ダウンロード中 {0}%", "DOWNLOADING…": "ダウンロード中…",
     "HONEY ENAMEL": "ハニーほうろう", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "鋼板にハニーイエローのほうろう、黒とクリームのシルク印刷、クッキーの犬の顔。",
     "CHARACTER PACKS": "キャラクターパック", "CHARACTER PACK": "キャラクターパック", "WAFFLE": "ワッフル", "Warm black and PVC white with honey yellow": "温かい黒と PVC の白、はちみつ色のイエロー", "WAFFLES": "ワッフル", "OPERATOR CHECK-IN": "オペレーター着任", "BIOMETRIC LINK": "生体認証", "GEAR  ·  CLEAR SHELL": "装備 · クリアシェル", "SUPPLY": "補給", "RECEIVED": "受領", "SUGAR RESERVE": "糖分残量", "SUPPLY DROP": "補給投下", "INBOUND": "投下中", "ON DUTY": "任務中", "CHECK-IN": "着任", "FIELD OPERATOR": "フィールドオペレーター", "ARRIVAL": "到着", "INTAKE": "摂取", "CALIBRATE": "調整",
+    // mini player controls & QQ / manual lyrics picker
+    "Minimize": "最小化", "Close": "閉じる",
+    "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "自動：LRCLIB にないとき NetEase / QQ を探す",
+    "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "NetEase / QQ · 自動で無効 · クリックして許可",
+    "Search & choose lyrics…": "歌詞を検索して選択…", "Reload lyrics": "歌詞を再読み込み", "Reset chosen lyrics": "自動選択に戻す",
+    "MISSING TAGS · TITLE & ARTIST": "タグ不足 · 曲名とアーティストなし", "MISSING TAGS · NO ARTIST TAG": "タグ不足 · アーティストなし", "MISSING TAGS · NO TITLE TAG": "タグ不足 · 曲名なし",
+    "SEARCH & CHOOSE LYRICS…": "歌詞を検索して選択…", "SEARCH LYRICS": "歌詞を検索", "CLOSE": "閉じる", "Artist or track title…": "曲名またはアーティスト…",
+    "Embedded tags are incomplete — edit the query above to search manually.": "埋め込みタグが不完全です — 上の検索語を編集して探せます。",
+    "LOADING LYRICS …": "歌詞を読み込み中 …", "SEARCHING …": "検索中 …", "NO RESULTS": "見つかりませんでした", "Enter a query above and press Enter.": "上で検索語を入力して Enter を押してください。",
 };

@@ -75,9 +75,29 @@ function drawMini(gr) {
     gr.FillSolidRect(0, 0, W, H, MC.plate);
     box(gr, ox, oy, w, h, MC.edge, HAIR);
     gr.FillSolidRect(ox + HAIR, oy + HAIR, w - 2 * HAIR, HAIR, MC.hi);
-    // the plate's engraving
+    // the plate's engraving + minimize / close micro-buttons at top right
+    const by = Y(3), bw = mu(16), bh = mu(14), bgap = mu(4), closeX = X(mw - 24) - bw, minX = closeX - bgap - bw;
     label(gr, mark[0], mst(7.5, MC.dim, MC.plate, 600, .22), X(24), Y(5));
-    label(gr, mark[1], mst(7.5, MC.dim, MC.plate, 600, .22), X(mw - 24), Y(5), 2);
+    label(gr, mark[1], mst(7.5, MC.dim, MC.plate, 600, .22), minX - mu(8), Y(5), 2);
+    const drawWinBtn = (id, bx, iconFn, closeStyle) => {
+        const h = MINI.hover === id;
+        if (h) {
+            gr.FillSolidRect(bx, by, bw, bh, closeStyle ? PA : MC.key);
+            box(gr, bx, by, bw, bh, PA, HAIR);
+        }
+        const fg = h ? (closeStyle ? (MC.plateAcc ? 0xffffffff : C["on-accent"]) : MC.ink) : MC.lbl;
+        iconFn(Math.round(bx + bw / 2), Math.round(by + bh / 2), fg);
+        hits.add(id, bx, by, bw, bh);
+    };
+    drawWinBtn("mini-min", minX, (cx, cy, col) => {
+        const mw0 = mu(7), mh0 = Math.max(HAIR, mu(1.2));
+        gr.FillSolidRect(Math.round(cx - mw0 / 2), Math.round(cy - mh0 / 2), mw0, mh0, col);
+    }, false);
+    drawWinBtn("mini-close", closeX, (cx, cy, col) => {
+        const s = mu(2.8), t = Math.max(HAIR, mu(1.2));
+        gr.DrawLine(cx - s, cy - s, cx + s, cy + s, t, col);
+        gr.DrawLine(cx - s, cy + s, cx + s, cy - s, t, col);
+    }, true);
 
     const h0 = T.handle;
     // the cover, in an inset frame (the placeholder is drawn for the wide unit's 56 dp, and scaled)
@@ -332,6 +352,8 @@ function miniClick(x, a) {
     else if (a.id === "mini-next") fb.Next();
     else if (a.id === "mini-show") send("mini-show", STATE.miniShow === "trk" ? "lrc" : "trk");
     else if (a.id === "mini-back") send("mini", false);
+    else if (a.id === "mini-min") send("window-minimize");
+    else if (a.id === "mini-close") fb.Exit();
     else if (a.id === "mini-seek" && fb.IsPlaying && fb.PlaybackLength > 0) fb.PlaybackTime = clamp((x - a.x) / a.w, 0, 1) * fb.PlaybackLength;
     window.Repaint();
 }
@@ -351,10 +373,14 @@ function miniMenu(x, y) {
     m.AppendMenuItem(STATE.miniShow !== "trk" ? 0x8 : 0, 20, tr("Show lyrics"));
     m.AppendMenuSeparator();
     m.AppendMenuItem(0, 1, tr("Back to the full window") + "\tM");
+    m.AppendMenuItem(0, 2, tr("Minimize"));
+    m.AppendMenuItem(0, 3, tr("Close"));
     const id = m.TrackPopupMenu(x, y);
     if (id >= 10 && id <= 13) send("mini-corner", MINI_CORNERS[id - 10][0]);
     else if (id === 20) send("mini-show", STATE.miniShow === "trk" ? "lrc" : "trk");
     else if (id >= 30 && id <= 32) send("mini-skin", MINI_SKINS[id - 30][0]);
     else if (id >= 40 && id <= 41) send("mini-shape", MINI_SHAPES[id - 40][0]);
     else if (id === 1) send("mini", false);
+    else if (id === 2) send("window-minimize");
+    else if (id === 3) fb.Exit();
 }

@@ -96,8 +96,80 @@ function lyricIndex(lines, t) {
 const LYR_DIR = fb.ProfilePath + "audio-archive-cache\\lyrics\\";
 const LYR_MISS_DAYS = 7;
 const TF_LYR = fb.TitleFormat("[%artist%]\u0001[%title%]\u0001[%album%]");
-const LYR = { state: "", key: "", step: "", req: null, src: "" };   // state: "" | SEARCHING | NOT FOUND | OFFLINE (the current track's); src: the source being asked (LRCLIB | NETEASE), for the no-lyrics notice
+const TF_LYR_META = fb.TitleFormat("$meta(artist)\u0001$meta(title)");
+const LYR = { state: "", key: "", step: "", req: null, src: "" };   // state: "" | SEARCHING | NOT FOUND | OFFLINE (the current track's); src: the source being asked (LRCLIB | NETEASE | QQ), for the no-lyrics notice
 const lyrQuery = o => Object.entries(o).filter(([, v]) => v !== "").map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+
+// Detects missing embedded artist/title tags (using $meta so foobar2000 filename fallbacks do not hide empty tags)
+// and builds a clean search query for manual lyrics lookup.
+function lyricsMissingTags(handle) {
+    if (!handle) return { missingArtist: false, missingTitle: false, any: false, query: "" };
+    const [rawArtist, rawTitle] = TF_LYR_META.EvalWithMetadb(handle).split("\u0001").map(v => v.trim());
+    const [fbArtist, fbTitle] = TF_LYR.EvalWithMetadb(handle).split("\u0001").map(v => v.trim());
+    const missingArtist = !rawArtist, missingTitle = !rawTitle;
+    const cleanTitle = (rawTitle || fbTitle).replace(/^\d{1,3}[\s._-]+(?=\S)/, "").trim();
+    const qArtist = rawArtist || fbArtist;
+    return { missingArtist, missingTitle, any: missingArtist || missingTitle, query: [cleanTitle, qArtist].filter(Boolean).join(" ").trim() };
+}
+
+const lyrTrackKey = handle => handle ? fnv(`${handle.RawPath || handle.Path || ""}|${handle.SubSong || 0}`).toLowerCase() : "";
+const lyrPickFile = handle => LYR_DIR + `pick-${lyrTrackKey(handle)}.json`;
+function mergeLrcTranslation(lines, tlyric) {
+    if (!lines || !tlyric) return;
+    const tr = new Map((parseLrc(tlyric) || []).map(l => [Math.round(l.t * 10), l.a]));
+    const useful = s => s && !/^[\s/\\\-–—.。…·]*$/.test(s);
+    for (const l of lines) {
+        if (l.b) continue;
+        const b = tr.get(Math.round(l.t * 10));
+        if (useful(b)) l.b = b;
+    }
+}
+function loadPickedLyrics(handle, withTr = true) {
+    const file = handle ? lyrPickFile(handle) : "";
+    if (!file || !utils.IsFile(file)) return null;
+    try {
+        const raw = utils.ReadTextFile(file, 65001).trim();
+        if (!raw) return null;
+        const d = JSON.parse(raw);
+        if (!d) return null;
+        if (d.lrc) {
+            const lines = parseLrc(d.lrc);
+            if (!lines) return null;
+            if (withTr && d.tlyric) mergeLrcTranslation(lines, d.tlyric);
+            const two = lines.some(l => l.b);
+            return { lines, source: d.source || "LYRICS", langs: two ? 2 : 1, synced: true, translated: two ? (d.source === "QQ" ? "qq" : "netease") : "", picked: true };
+        }
+        if (d.plain) {
+            const lines = parsePlain(d.plain);
+            if (!lines) return null;
+            return { lines, source: d.source || "LYRICS", langs: 1, synced: false, picked: true };
+        }
+    } catch (e) { /* invalid cache */ }
+    return null;
+}
+function savePickedLyrics(handle, data) {
+    if (!handle || !data) return;
+    if (!utils.IsDirectory(LYR_DIR)) utils.CreateFolder(LYR_DIR);
+    const d = { source: data.source || "LYRICS", lrc: data.lrc || "", tlyric: data.tlyric || "", romalrc: data.romalrc || "", plain: data.plain || "",
+                id: data.id || "", title: data.title || "", artist: data.artist || "" };
+    utils.WriteTextFile(lyrPickFile(handle), JSON.stringify(d), false);
+}
+function clearPickedLyrics(handle) {
+    if (!handle) return;
+    const f = lyrPickFile(handle);
+    if (utils.IsFile(f)) try { utils.WriteTextFile(f, "", false); } catch (e) { /* left as is */ }
+}
+function clearLyricsCache(handle) {
+    if (!handle) return;
+    clearPickedLyrics(handle);
+    const len = hLength(handle);
+    const [artist, title, album] = TF_LYR.EvalWithMetadb(handle).split("\u0001").map(v => v.trim());
+    const base = LYR_DIR + fnv(`v2|${artist}|${title}|${album}|${Math.round(len)}`).toLowerCase();
+    const h2 = fnv(`${artist}|${title}|${Math.round(len)}`);
+    for (const f of [base + ".lrc", base + ".none", LYR_DIR + `ne2-${h2}.json`, LYR_DIR + `qq1-${h2}.json`]) {
+        if (utils.IsFile(f)) try { utils.WriteTextFile(f, "", false); } catch (e) { /* left as is */ }
+    }
+}
 
 // starts an online lookup for `handle` (with no lyrics of its own); onFound(lyrics) runs when synced lyrics arrive,
 // onMiss() when LRCLIB has none (another source may then be asked)

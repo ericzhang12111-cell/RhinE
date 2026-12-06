@@ -395,4 +395,13 @@ I18N["fr"] = {
     "Fan-made looks built around one character: colours, case, icons, ring, wallpapers and more. Downloaded on request, kept apart from the theme.": "Styles de fan autour d’un personnage : couleurs, boîtier, icônes, anneau, fonds d’écran et plus. Téléchargés à la demande, séparés du thème.", "DOWNLOAD · {0}": "TÉLÉCHARGER · {0}", "FAILED · TRY AGAIN": "ÉCHEC · RÉESSAYER", "INSTALLED": "INSTALLÉ", "INSTALLING…": "INSTALLATION…", "DOWNLOADING {0} %": "TÉLÉCHARGEMENT {0} %", "DOWNLOADING…": "TÉLÉCHARGEMENT…",
     "HONEY ENAMEL": "ÉMAIL MIEL", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "Émail vitrifié jaune miel sur acier, sérigraphie noire et crème, une tête de chien biscuit.",
     "CHARACTER PACKS": "PACKS DE PERSONNAGE", "CHARACTER PACK": "PACK DE PERSONNAGE", "WAFFLE": "GAUFRE", "Warm black and PVC white with honey yellow": "Noir chaud et blanc PVC, jaune miel", "WAFFLES": "GAUFRES", "OPERATOR CHECK-IN": "ENREGISTREMENT OPÉRATEUR", "BIOMETRIC LINK": "LIEN BIOMÉTRIQUE", "GEAR  ·  CLEAR SHELL": "ÉQUIPEMENT · VESTE TRANSPARENTE", "SUPPLY": "RAVITAILLEMENT", "RECEIVED": "REÇU", "SUGAR RESERVE": "RÉSERVE DE SUCRE", "SUPPLY DROP": "LARGAGE", "INBOUND": "EN APPROCHE", "ON DUTY": "EN SERVICE", "CHECK-IN": "ENREGISTREMENT", "FIELD OPERATOR": "OPÉRATRICE DE TERRAIN", "ARRIVAL": "ARRIVÉE", "INTAKE": "INGESTION", "CALIBRATE": "CALIBRAGE",
+    // mini player controls & QQ / manual lyrics picker
+    "Minimize": "Réduire", "Close": "Fermer",
+    "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "AUTO : interroger NetEase / QQ si LRCLIB n’a rien",
+    "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "NETEASE / QQ · DÉSACTIVÉ EN AUTO · CLIQUER POUR AUTORISER",
+    "Search & choose lyrics…": "Rechercher et choisir des paroles…", "Reload lyrics": "Recharger les paroles", "Reset chosen lyrics": "Réinitialiser les paroles choisies",
+    "MISSING TAGS · TITLE & ARTIST": "TAGS MANQUANTS · TITRE ET ARTISTE", "MISSING TAGS · NO ARTIST TAG": "TAGS MANQUANTS · AUCUN ARTISTE", "MISSING TAGS · NO TITLE TAG": "TAGS MANQUANTS · AUCUN TITRE",
+    "SEARCH & CHOOSE LYRICS…": "RECHERCHER ET CHOISIR DES PAROLES…", "SEARCH LYRICS": "RECHERCHER DES PAROLES", "CLOSE": "FERMER", "Artist or track title…": "Artiste ou titre…",
+    "Embedded tags are incomplete — edit the query above to search manually.": "Tags intégrés incomplets — modifiez la requête ci-dessus pour rechercher.",
+    "LOADING LYRICS …": "CHARGEMENT DES PAROLES …", "SEARCHING …": "RECHERCHE …", "NO RESULTS": "AUCUN RÉSULTAT", "Enter a query above and press Enter.": "Saisissez une requête ci-dessus et appuyez sur Entrée.",
 };

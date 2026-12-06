@@ -457,7 +457,7 @@ function showMenu(a) {
     lsm.CheckMenuRadioItem(500, 500 + LYR_SOURCES.length - 1, 500 + Math.max(0, LYR_SOURCES.findIndex(s => s[0] === STATE.lyricsSource)));
     // whether AUTO may fall back to NetEase (it sends the track's artist, title and length there); greyed under the others
     lsm.AppendMenuSeparator();
-    lsm.AppendMenuItem((STATE.lyricsNeteaseAuto ? 0x8 : 0) | (STATE.lyricsSource === "auto" ? 0 : 0x1), 510, tr("AUTO: ask NetEase when LRCLIB has none"));   // MF_CHECKED, MF_GRAYED
+    lsm.AppendMenuItem((STATE.lyricsNeteaseAuto ? 0x8 : 0) | (STATE.lyricsSource === "auto" ? 0 : 0x1), 510, tr("AUTO: ask NetEase / QQ when LRCLIB has none"));   // MF_CHECKED, MF_GRAYED
     lsm.AppendTo(theme, 0, tr("Lyrics source"));
     const trm = window.CreatePopupMenu(), trs = trSettings();
     LYR_TRANS.forEach(([, name], i) => trm.AppendMenuItem(0, 400 + i, tr(name)));

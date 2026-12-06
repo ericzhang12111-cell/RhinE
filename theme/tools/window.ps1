@@ -1,4 +1,4 @@
-<#
+﻿<#
   Borderless full screen for foobar2000 (06 STYLE › DISPLAY › WINDOW, or F11): the theme's root panel runs this with
   its own window handle, and the main window it belongs to loses its title bar and frame and covers the whole monitor
   it is on (the taskbar too), or gets them back:
@@ -17,7 +17,7 @@
   then. The mini player's own place, once dragged, is kept there too ("mini": corner, x, y and its size w, h, so that the
   other shape keeps the edges nearest the corner where they were), until a corner is picked.
 #>
-param([Parameter(Mandatory)][long]$Panel, [ValidateSet('borderless', 'window', 'mini')][string]$Mode = 'window',
+param([Parameter(Mandatory)][long]$Panel, [ValidateSet('borderless', 'window', 'mini', 'minimize')][string]$Mode = 'window',
       [Parameter(Mandatory)][string]$State, [ValidateSet('tl', 'tr', 'bl', 'br')][string]$Corner = 'br', [string]$Size = '560x136',
       [switch]$Serve)
 $ErrorActionPreference = 'Stop'
@@ -46,6 +46,42 @@ $NATIVE = @'
 [DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr h, uint msg, System.IntPtr w, System.IntPtr l);
 [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
 [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+[DllImport("dwmapi.dll")] public static extern int DwmFlush();
+
+public static RECT DragLoop(System.IntPtr main) {
+    POINT c0; GetCursorPos(out c0);
+    RECT r0; GetWindowRect(main, out r0);
+    int lastX = c0.X, lastY = c0.Y;
+    System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+    POINT c;
+    while ((GetAsyncKeyState(0x01) & 0x8000) != 0 && sw.ElapsedMilliseconds < 60000) {
+        GetCursorPos(out c);
+        if (c.X != lastX || c.Y != lastY) {
+            SetWindowPos(main, System.IntPtr.Zero, r0.Left + c.X - c0.X, r0.Top + c.Y - c0.Y, 0, 0, 0x0215);
+            lastX = c.X;
+            lastY = c.Y;
+        }
+        if (DwmFlush() != 0) System.Threading.Thread.Sleep(4);
+    }
+    RECT rf; GetWindowRect(main, out rf);
+    return rf;
+}
+
+public sealed class CmdWatcher : System.IDisposable {
+    private readonly System.IO.FileSystemWatcher _fsw;
+    private readonly System.Threading.AutoResetEvent _ev = new System.Threading.AutoResetEvent(false);
+    public CmdWatcher(string dir, string filter) {
+        if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+        _fsw = new System.IO.FileSystemWatcher(dir, filter);
+        _fsw.NotifyFilter = System.IO.NotifyFilters.LastWrite | System.IO.NotifyFilters.FileName | System.IO.NotifyFilters.Size;
+        _fsw.Changed += delegate { _ev.Set(); };
+        _fsw.Created += delegate { _ev.Set(); };
+        _fsw.Renamed += delegate { _ev.Set(); };
+        _fsw.EnableRaisingEvents = true;
+    }
+    public bool Wait(int ms) { return _ev.WaitOne(ms); }
+    public void Dispose() { _fsw.Dispose(); _ev.Dispose(); }
+}
 '@
 # Compiling these declarations takes ≈ 0.4 s, most of the time a one-off run takes, so the compiled assembly is kept
 # beside the state file, named by what it holds, and loaded from there after the first time
@@ -103,6 +139,7 @@ function SetMini($v) {
 }
 
 function Apply($mode, $corner, $size, $snap) {
+    if ($mode -eq 'minimize') { [void]$W::PostMessageW($main, 0x0112, [IntPtr]0xF020, [IntPtr]::Zero); return }
     $style = $W::GetWindowLongPtrW($main, $GWL_STYLE).ToInt64()
     if ($mode -eq 'borderless' -or $mode -eq 'mini') {
         # the place to come back to: taken while the window still has its frame and was not borderless before (after a
@@ -186,30 +223,10 @@ function Apply($mode, $corner, $size, $snap) {
     if ($script:saved) { $script:saved.active = $false; Save $script:saved }
 }
 
-# The mini player dragged: Windows' own move (WM_SYSCOMMAND SC_MOVE | HTCAPTION, as a title bar starts it) while the left
-# button is still down. Should the window not follow (the mouse has moved, the window not), it is moved from here: with
-# the mouse, 8 ms a step, until the button is let go. Then the place is kept for the corner the mini player is in.
+# The mini player dragged: track the cursor in compiled C# and move on DWM VSync (no 120 ms wait or PowerShell
+# sleep jitter), then save the new place for the corner the mini player is in.
 function Drag {
-    $c0 = New-Object AudioArchive.Frame+POINT; [void]$W::GetCursorPos([ref]$c0)
-    $r0 = New-Object AudioArchive.Frame+RECT; [void]$W::GetWindowRect($main, [ref]$r0)
-    [void]$W::PostMessageW($main, 0x0112, [IntPtr]0xF012, [IntPtr]0)
-    $t0 = [DateTime]::UtcNow
-    $own = $false
-    $c = New-Object AudioArchive.Frame+POINT; $r = New-Object AudioArchive.Frame+RECT
-    while (($W::GetAsyncKeyState(0x01) -band 0x8000) -and ([DateTime]::UtcNow - $t0).TotalSeconds -lt 60) {
-        [void]$W::GetCursorPos([ref]$c)
-        if (-not $own -and ([DateTime]::UtcNow - $t0).TotalMilliseconds -gt 120) {
-            [void]$W::GetWindowRect($main, [ref]$r)
-            if (([Math]::Abs($c.X - $c0.X) + [Math]::Abs($c.Y - $c0.Y)) -gt 4 -and $r.Left -eq $r0.Left -and $r.Top -eq $r0.Top) { $own = $true }
-        }
-        if ($own) {
-            # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-            [void]$W::SetWindowPos($main, [IntPtr]::Zero, $r0.Left + $c.X - $c0.X, $r0.Top + $c.Y - $c0.Y, 0, 0, 0x0215)
-            Start-Sleep -Milliseconds 8
-        } else { Start-Sleep -Milliseconds 15 }
-    }
-    Start-Sleep -Milliseconds 60
-    [void]$W::GetWindowRect($main, [ref]$r)
+    $r = $W::DragLoop($main)
     if ($script:miniCorner) { SetMini ([pscustomobject]@{ corner = $script:miniCorner; x = $r.Left; y = $r.Top; w = $r.Right - $r.Left; h = $r.Bottom - $r.Top }) }
 }
 
@@ -218,34 +235,41 @@ if (-not $Serve) { Apply $Mode $Corner $Size $false; exit 0 }
 # ---- serving: one per window, until the window goes ----
 $mutex = New-Object Threading.Mutex($false, "AudioArchiveWindow-$main")
 if (-not $mutex.WaitOne(0)) { exit 0 }
-$cmdFile = Join-Path (Split-Path -Parent $State) 'window-cmd.txt'
-$beatFile = Join-Path (Split-Path -Parent $State) 'window-serve.txt'
+$cmdDir = Split-Path -Parent $State
+$cmdFile = Join-Path $cmdDir 'window-cmd.txt'
+$beatFile = Join-Path $cmdDir 'window-serve.txt'
 $script:miniCorner = $null
 $last = ''; $beat = [DateTime]::MinValue
-while ($W::IsWindow($main)) {
-    $now = [DateTime]::UtcNow
-    if (($now - $beat).TotalSeconds -ge 2) {
-        $beat = $now
-        try { [IO.File]::WriteAllText($beatFile, "$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) $Panel") } catch { }
-    }
-    $t = ''
-    try { if ([IO.File]::Exists($cmdFile)) { $t = [IO.File]::ReadAllText($cmdFile).Trim() } } catch { $t = '' }
-    if ($t -and $t -ne $last) {
-        $last = $t
-        $words = $t -split '\s+'
-        # (an order more than 10 s old was left from before: not carried out)
-        $ms = 0; [void][long]::TryParse(($words[0] -split '-')[-1], [ref]$ms)
-        if ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $ms -lt 10000) {
-            try {
-                switch ($words[1]) {
-                    'drag' { Drag }
-                    'mini' { Apply 'mini' $words[2] $words[3] ($words[4] -eq 'snap') }
-                    'borderless' { Apply 'borderless' 'br' '560x136' $false }
-                    'window' { Apply 'window' 'br' '560x136' $false }
-                }
-            } catch { }
+$watcher = New-Object AudioArchive.Frame+CmdWatcher($cmdDir, 'window-cmd.txt')
+try {
+    while ($W::IsWindow($main)) {
+        $now = [DateTime]::UtcNow
+        if (($now - $beat).TotalSeconds -ge 2) {
+            $beat = $now
+            try { [IO.File]::WriteAllText($beatFile, "$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) $Panel") } catch { }
         }
+        $t = ''
+        try { if ([IO.File]::Exists($cmdFile)) { $t = [IO.File]::ReadAllText($cmdFile).Trim() } } catch { $t = '' }
+        if ($t -and $t -ne $last) {
+            $last = $t
+            $words = $t -split '\s+'
+            # (an order more than 10 s old was left from before: not carried out)
+            $ms = 0; [void][long]::TryParse(($words[0] -split '-')[-1], [ref]$ms)
+            if ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $ms -lt 10000) {
+                try {
+                    switch ($words[1]) {
+                        'drag' { Drag }
+                        'mini' { Apply 'mini' $words[2] $words[3] ($words[4] -eq 'snap') }
+                        'borderless' { Apply 'borderless' 'br' '560x136' $false }
+                        'window' { Apply 'window' 'br' '560x136' $false }
+                        'minimize' { Apply 'minimize' 'br' '560x136' $false }
+                    }
+                } catch { }
+            }
+        }
+        [void]$watcher.Wait(200)
     }
-    Start-Sleep -Milliseconds 15
+} finally {
+    $watcher.Dispose()
+    try { if ((Get-Content -LiteralPath $beatFile -Raw) -match " $Panel\s*$") { Remove-Item -LiteralPath $beatFile } } catch { }
 }
-try { if ((Get-Content -LiteralPath $beatFile -Raw) -match " $Panel\s*$") { Remove-Item -LiteralPath $beatFile } } catch { }

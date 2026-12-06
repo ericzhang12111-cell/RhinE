@@ -393,4 +393,13 @@ I18N["ko"] = {
     "Fan-made looks built around one character: colours, case, icons, ring, wallpapers and more. Downloaded on request, kept apart from the theme.": "한 캐릭터를 주제로 만든 팬메이드 외관: 색상, 케이스, 아이콘, 링, 배경 화면 등. 필요할 때 내려받으며 테마 본체와 따로 보관됩니다.", "DOWNLOAD · {0}": "다운로드 · {0}", "FAILED · TRY AGAIN": "실패 · 다시 시도", "INSTALLED": "설치됨", "INSTALLING…": "설치 중…", "DOWNLOADING {0} %": "다운로드 중 {0}%", "DOWNLOADING…": "다운로드 중…",
     "HONEY ENAMEL": "허니 법랑", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "강판 위 허니 옐로 법랑, 검은색과 크림색 실크 인쇄, 쿠키 강아지 얼굴.",
     "CHARACTER PACKS": "캐릭터 팩", "CHARACTER PACK": "캐릭터 팩", "WAFFLE": "와플", "Warm black and PVC white with honey yellow": "따뜻한 검정과 PVC 흰색, 꿀빛 노랑", "WAFFLES": "와플", "OPERATOR CHECK-IN": "오퍼레이터 체크인", "BIOMETRIC LINK": "생체 인증", "GEAR  ·  CLEAR SHELL": "장비 · 투명 재킷", "SUPPLY": "보급", "RECEIVED": "수령 완료", "SUGAR RESERVE": "당분 비축", "SUPPLY DROP": "보급 투하", "INBOUND": "투하 중", "ON DUTY": "근무 중", "CHECK-IN": "체크인", "FIELD OPERATOR": "현장 오퍼레이터", "ARRIVAL": "도착", "INTAKE": "섭취", "CALIBRATE": "보정",
+    // mini player controls & QQ / manual lyrics picker
+    "Minimize": "최소화", "Close": "닫기",
+    "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "자동: LRCLIB에 없으면 NetEase / QQ 검색",
+    "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "NetEase / QQ · 자동에서 꺼짐 · 클릭하여 허용",
+    "Search & choose lyrics…": "가사 검색 및 선택…", "Reload lyrics": "가사 다시 불러오기", "Reset chosen lyrics": "선택한 가사 초기화",
+    "MISSING TAGS · TITLE & ARTIST": "태그 누락 · 제목 및 아티스트 없음", "MISSING TAGS · NO ARTIST TAG": "태그 누락 · 아티스트 태그 없음", "MISSING TAGS · NO TITLE TAG": "태그 누락 · 제목 태그 없음",
+    "SEARCH & CHOOSE LYRICS…": "가사 검색 및 선택…", "SEARCH LYRICS": "가사 검색", "CLOSE": "닫기", "Artist or track title…": "아티스트 또는 곡 제목…",
+    "Embedded tags are incomplete — edit the query above to search manually.": "포함된 태그가 불완전합니다 — 위 검색어를 수정해 직접 검색하세요.",
+    "LOADING LYRICS …": "가사 불러오는 중 …", "SEARCHING …": "검색 중 …", "NO RESULTS": "결과 없음", "Enter a query above and press Enter.": "위에 검색어를 입력하고 Enter를 누르세요.",
 };

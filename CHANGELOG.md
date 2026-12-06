@@ -3,6 +3,16 @@
 Newest version first. Download any version from [Releases](https://github.com/ericzhang12111-cell/RhinE/releases).
 最新版本在最上面；各版本可在 Releases 页面下载。
 
+## 2.4.4 — 2026-12-06
+
+**Added · 新增**
+- QQ Music (`QQ`) lyrics source with bilingual translations: available both as a fixed source in the Lyrics view (`SOURCE`) and as an automatic fallback after LRCLIB and NetEase in `AUTO` mode. 新增 QQ 音乐（`QQ`）歌词源与中文双语翻译支持：可在歌词视图来源开关中选择固定使用，或在自动模式下作为 LRCLIB 与网易云之后的回退源。
+- Right-click lyrics switcher and inline manual lyrics search & picker (`03 LYRICS`): right-clicking in the Lyrics view now includes `Search & choose lyrics…`, `Reload lyrics`, `Reset chosen lyrics`, and a `Lyrics source` submenu. Tracks with missing embedded tags report the missing artist/title fields and offer a one-click `SEARCH & CHOOSE LYRICS…` button to search across LRCLIB, NetEase, and QQ Music and save the chosen lyrics per track. 歌词视图右键手动切换与内嵌搜词面板（`03 歌词`）：右键菜单新增“手动搜索与切换歌词…”、“重新获取歌词”、“恢复自动匹配歌词”与“歌词来源”子菜单；当内嵌歌手/歌名标签缺失时会在提示框标出，并支持点击一键在 LRCLIB、网易云与 QQ 音乐之间手动搜索与指定歌词。
+- Minimize (`—`) and Close (`×`) buttons at the top-right of the mini player (wide and square layouts) and in its right-click menu. 迷你播放器（长条与方形）右上角与右键菜单新增最小化（`—`）和关闭（`×`）按钮，无需切回大窗口即可操作。
+
+**Improved · 优化**
+- Smoother mini player window dragging: `tools/window.ps1` now tracks the cursor in compiled C# paced by `DwmFlush()` VSync and wakes on `window-cmd.txt` via `FileSystemWatcher`, eliminating the initial 120 ms wait and PowerShell sleep jitter. 优化迷你播放器拖拽流畅度：`tools/window.ps1` 现改用编译期 C# 结合 `DwmFlush()` 垂直同步跟随光标移动，并通过 `FileSystemWatcher` 即时唤醒指令监听，消除了原先 120 ms 起手延迟与 PowerShell 休眠抖动。
+
 ## 2.4.3 — 2026-12-01
 
 **Fixed · 修复**

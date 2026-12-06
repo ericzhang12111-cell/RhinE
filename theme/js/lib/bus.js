@@ -42,7 +42,8 @@ const pickHalftoneLevel = v => HALFTONE_LEVELS.some(f => f[0] === v) ? v : "mid"
 // only a track with none, or with plain (unsynced) text, LRCLIB first and NetEase when it has nothing. The others are
 // fixed sources: LOCAL never goes online, LRCLIB and NETEASE are the only source used while they are on (the file is not
 // read at all, so a miss is a miss)
-const LYR_SOURCES = [["auto", "AUTO"], ["local", "LOCAL"], ["lrclib", "LRCLIB"], ["netease", "NETEASE"]];
+// ones are themselves, LOCAL is neither; QQ follows AUTO after NetEase when enabled
+const LYR_SOURCES = [["auto", "AUTO"], ["local", "LOCAL"], ["lrclib", "LRCLIB"], ["netease", "NETEASE"], ["qq", "QQ"]];
 const pickLyricsSource = v => LYR_SOURCES.some(s => s[0] === v) ? v : "auto";
 // Where the translation under each line comes from (MENU › Translate lyrics). Independent of the lyrics source, so the
 // file's or LRCLIB's words can carry the NetEase community translation: OFF, that community translation (Chinese), the
@@ -66,12 +67,13 @@ const lyrOnline = () => STATE.lyricsSource !== "local";
 const lyrLrclib = () => STATE.lyricsSource === "auto" || STATE.lyricsSource === "lrclib";
 // a fixed source is the one that supplies the lyrics, so the file's are not used at all with it: a switch labelled
 // LRCLIB that quietly showed the local .lrc read as the switch not having taken effect (stage.js)
-const lyrFixed = () => STATE.lyricsSource === "lrclib" || STATE.lyricsSource === "netease";
-// NetEase also needs the reader to have allowed it: the fixed NETEASE source is an explicit choice, but the AUTO
-// fallback is not, and it sends the track's artist, title and length to music.163.com. lyricsNeteaseAuto carries that
+const lyrFixed = () => STATE.lyricsSource === "lrclib" || STATE.lyricsSource === "netease" || STATE.lyricsSource === "qq";
+// NetEase / QQ also need the reader to have allowed them: a fixed source is an explicit choice, but the AUTO
+// fallback is not, and it sends the track's artist, title and length to music.163.com / y.qq.com. lyricsNeteaseAuto carries that
 // permission, on by default for a Chinese reader (zhReader: the theme or Windows in Chinese), off elsewhere, so AUTO
-// does not start contacting NetEase for everyone.
+// does not start contacting NetEase/QQ for everyone.
 const lyrNetease = () => STATE.lyricsSource === "netease" || (STATE.lyricsSource === "auto" && !!STATE.lyricsNeteaseAuto);
+const lyrQq = () => STATE.lyricsSource === "qq" || (STATE.lyricsSource === "auto" && !!STATE.lyricsNeteaseAuto);
 // the header's emblem (06 STYLE, lib/emblem.js): the Möbius ring, nested triangles or a waffle
 const EMBLEMS = [["ring", "RING"], ["delta", "DELTA"], ["waffle", "WAFFLE"]];
 const pickEmblem = v => EMBLEMS.some(f => f[0] === v) ? v : "ring";

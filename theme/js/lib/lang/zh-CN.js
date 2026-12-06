@@ -393,4 +393,13 @@ I18N["zh-CN"] = {
     "Fan-made looks built around one character: colours, case, icons, ring, wallpapers and more. Downloaded on request, kept apart from the theme.": "围绕一个角色制作的同人外观：配色、唱片盒、图标、可视化、壁纸等。按需下载，与主题本体分开。", "DOWNLOAD · {0}": "下载 · {0}", "FAILED · TRY AGAIN": "失败 · 点击重试", "INSTALLED": "已安装", "INSTALLING…": "正在安装…", "DOWNLOADING {0} %": "正在下载 {0}%", "DOWNLOADING…": "正在下载…",
     "HONEY ENAMEL": "蜂蜜黄搪瓷", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "钢板蜂蜜黄搪瓷，黑色与奶油色丝网印刷，一枚曲奇狗头。",
     "CHARACTER PACKS": "角色包", "CHARACTER PACK": "角色包", "WAFFLE": "蜜饼", "Warm black and PVC white with honey yellow": "暖黑与 PVC 白，配蜂蜜黄", "WAFFLES": "蜜饼", "OPERATOR CHECK-IN": "干员签到", "BIOMETRIC LINK": "生物识别", "GEAR  ·  CLEAR SHELL": "装备 · 透明外套", "SUPPLY": "补给", "RECEIVED": "已签收", "SUGAR RESERVE": "糖分储备", "SUPPLY DROP": "补给投放", "INBOUND": "投放中", "ON DUTY": "执勤中", "CHECK-IN": "签到", "FIELD OPERATOR": "外勤干员", "ARRIVAL": "抵达", "INTAKE": "进食", "CALIBRATE": "校准",
+    // mini player controls & QQ / manual lyrics picker
+    "Minimize": "最小化", "Close": "关闭",
+    "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "自动模式：LRCLIB 找不到时再查网易云 / QQ",
+    "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "网易云 / QQ · 自动模式下未开启 · 点击允许",
+    "Search & choose lyrics…": "手动搜索与切换歌词…", "Reload lyrics": "重新获取歌词", "Reset chosen lyrics": "恢复自动匹配歌词",
+    "MISSING TAGS · TITLE & ARTIST": "内嵌标签缺失 · 缺少歌名与歌手", "MISSING TAGS · NO ARTIST TAG": "内嵌标签缺失 · 缺少歌手信息", "MISSING TAGS · NO TITLE TAG": "内嵌标签缺失 · 缺少歌名信息",
+    "SEARCH & CHOOSE LYRICS…": "手动搜索与选择歌词…", "SEARCH LYRICS": "搜索歌词", "CLOSE": "关闭", "Artist or track title…": "输入歌名或歌手…",
+    "Embedded tags are incomplete — edit the query above to search manually.": "内嵌信息不完整 — 可直接修改上方关键词手动搜索。",
+    "LOADING LYRICS …": "正在载入歌词 …", "SEARCHING …": "正在搜索 …", "NO RESULTS": "没有找到匹配结果", "Enter a query above and press Enter.": "在上方输入关键词并按回车搜索。",
 };

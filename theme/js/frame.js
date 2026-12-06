@@ -378,6 +378,7 @@ onMessage("mini-corner", c => { if (["tl", "tr", "bl", "br"].includes(c)) { STAT
 // the mini player dragged by its plate (mini.js): the button is down now, window.ps1 hands the window to Windows' move
 // (no helper yet: it is started, for the next drag)
 onMessage("window-drag", () => { if (!STATE.mini) return; if (winServing()) winCommand("drag"); else winCommand(miniWindow()); });
+onMessage("window-minimize", () => winCommand("minimize"));
 // a new shape: the window is sized again (window.ps1 keeps a dragged one's edges nearest its corner where they were)
 onMessage("mini-shape", v => { STATE.miniShape = MINI_SIZES[v] ? v : "wide"; setSetting("miniShape", STATE.miniShape); broadcast(); if (STATE.mini) applyWindow(true); });
 onMessage("mini-skin", v => { STATE.miniSkin = ["dark", "white", "auto"].includes(v) ? v : "dark"; setSetting("miniSkin", STATE.miniSkin); broadcast(); });

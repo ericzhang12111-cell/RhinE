@@ -395,4 +395,13 @@ I18N["de"] = {
     "Fan-made looks built around one character: colours, case, icons, ring, wallpapers and more. Downloaded on request, kept apart from the theme.": "Fan-Looks rund um eine Figur: Farben, Hülle, Symbole, Ring, Hintergründe und mehr. Auf Wunsch geladen, getrennt vom Theme.", "DOWNLOAD · {0}": "LADEN · {0}", "FAILED · TRY AGAIN": "FEHLER · ERNEUT", "INSTALLED": "INSTALLIERT", "INSTALLING…": "WIRD INSTALLIERT…", "DOWNLOADING {0} %": "LÄDT {0} %", "DOWNLOADING…": "LÄDT…",
     "HONEY ENAMEL": "HONIG-EMAIL", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "Honiggelbes Emaille auf Stahl, Siebdruck in Schwarz und Creme, ein Keks-Hundekopf.",
     "CHARACTER PACKS": "CHARAKTERPAKETE", "CHARACTER PACK": "CHARAKTERPAKET", "WAFFLE": "WAFFEL", "Warm black and PVC white with honey yellow": "Warmes Schwarz und PVC-Weiß mit Honiggelb", "WAFFLES": "WAFFELN", "OPERATOR CHECK-IN": "OPERATOR-CHECK-IN", "BIOMETRIC LINK": "BIOMETRIE", "GEAR  ·  CLEAR SHELL": "AUSRÜSTUNG · KLARE JACKE", "SUPPLY": "VERSORGUNG", "RECEIVED": "ERHALTEN", "SUGAR RESERVE": "ZUCKERRESERVE", "SUPPLY DROP": "VERSORGUNGSABWURF", "INBOUND": "IM ANFLUG", "ON DUTY": "IM DIENST", "CHECK-IN": "CHECK-IN", "FIELD OPERATOR": "FELDOPERATOR", "ARRIVAL": "ANKUNFT", "INTAKE": "AUFNAHME", "CALIBRATE": "KALIBRIEREN",
+    // mini player controls & QQ / manual lyrics picker
+    "Minimize": "Minimieren", "Close": "Schließen",
+    "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "AUTO: NetEase / QQ fragen, wenn LRCLIB nichts hat",
+    "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "NETEASE / QQ · IN AUTO AUS · KLICKEN ZUM ERLAUBEN",
+    "Search & choose lyrics…": "Songtext suchen & wählen…", "Reload lyrics": "Songtext neu laden", "Reset chosen lyrics": "Ausgewählten Songtext zurücksetzen",
+    "MISSING TAGS · TITLE & ARTIST": "FEHLENDE TAGS · TITEL & KÜNSTLER", "MISSING TAGS · NO ARTIST TAG": "FEHLENDE TAGS · KEIN KÜNSTLER", "MISSING TAGS · NO TITLE TAG": "FEHLENDE TAGS · KEIN TITEL",
+    "SEARCH & CHOOSE LYRICS…": "SONGTEXT SUCHEN & WÄHLEN…", "SEARCH LYRICS": "SONGTEXT SUCHEN", "CLOSE": "SCHLIESSEN", "Artist or track title…": "Künstler oder Titel…",
+    "Embedded tags are incomplete — edit the query above to search manually.": "Eingebettete Tags unvollständig — Suchbegriff oben anpassen.",
+    "LOADING LYRICS …": "SONGTEXT WIRD GELADEN …", "SEARCHING …": "SUCHE …", "NO RESULTS": "KEINE TREFFER", "Enter a query above and press Enter.": "Oben Suchbegriff eingeben und Enter drücken.",
 };

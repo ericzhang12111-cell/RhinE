@@ -207,7 +207,7 @@ function trBatch(api, texts, src, target, done) {
 const NE_MISS_DAYS = 7;
 const TF_NE = fb.TitleFormat("[%artist%]\u0001[%title%]");
 // lines that are credits, not lyrics ("作词 : …", "Composer: …")
-const NE_CREDIT = /^\s*(作词|作曲|编曲|制作人|制作|混音|母带|和声|吉他|贝斯|鼓|录音|监制|出品|词|曲|Lyricist|Lyrics|Composer|Arranger|Producer|Mixing|Mastering|Written by)\s*[:：]/i;
+const NE_CREDIT = /^\s*(作词|作曲|编曲|制作人|制作|混音|母带|和声|合声|吉他|贝斯|鼓|录音|监制|出品|词|曲|Lyricist|Lyrics|Composer|Arranger|Producer|Mixing|Mastering|Written by)\s*[:：]/i;
 
 function neteaseFetch(handle, done, opts = {}) {
     const [artist, title] = TF_NE.EvalWithMetadb(handle).split("\u0001").map(v => v.trim());
@@ -313,21 +313,231 @@ function layOnto(L, N, field) {
 // lyrics from NetEase for a track that has none elsewhere (with its translation when the reader wants Chinese). Which
 // lyrics source is on decides this (lib/bus.js lyrNetease), not the translation source: NetEase is a lyrics provider
 // here, so turning the translation off must not take its lyrics away.
-function neteaseLyrics(handle, onFound) {
+function neteaseLyrics(handle, onFound, onMiss = () => {}) {
     const S = trSettings();
-    if (!lyrNetease()) return;
+    if (!lyrNetease()) { onMiss(); return; }
     // src/state: the no-lyrics notice names the source actually being asked, and under AUTO it moves from LRCLIB to
     // NetEase once LRCLIB has nothing
     LYR.src = "NETEASE"; LYR.state = "SEARCHING";
     neteaseFetch(handle, (c, why) => {
         // a track that could not be reached is reported as offline, the way the LRCLIB lookup reports it, not as a miss
-        if (!c) { LYR.state = why === "OFFLINE" ? "OFFLINE" : "NOT FOUND"; return; }
+        if (!c) { LYR.state = why === "OFFLINE" ? "OFFLINE" : "NOT FOUND"; onMiss(why); return; }
         const zh = S.community && S.target.startsWith("zh");   // the translation under each line follows the other axis
         const lines = neteaseLines(c, zh);
-        if (!lines.length) { LYR.state = "NOT FOUND"; return; }
+        if (!lines.length) { LYR.state = "NOT FOUND"; onMiss(); return; }
         const two = lines.some(l => l.b);
         onFound({ lines, source: "NETEASE", langs: two ? 2 : 1, translated: two ? "netease" : "" });
     });
+}
+
+// ------------------------------------------------------------------------------------------------------ QQ Music
+// Base64 -> UTF-8 string (pure JS so it runs in both JSplitter SpiderMonkey and Node without external helpers).
+const B64_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function b64Utf8(str) {
+    const clean = String(str || "").replace(/[^A-Za-z0-9+/=]/g, ""), bytes = [];
+    for (let i = 0; i < clean.length; i += 4) {
+        const a = B64_ALPHA.indexOf(clean[i]), b = B64_ALPHA.indexOf(clean[i + 1]);
+        const c = clean[i + 2] === "=" ? -1 : B64_ALPHA.indexOf(clean[i + 2]);
+        const d = clean[i + 3] === "=" ? -1 : B64_ALPHA.indexOf(clean[i + 3]);
+        if (a < 0 || b < 0) break;
+        const n = (a << 18) | (b << 12) | ((c < 0 ? 0 : c) << 6) | (d < 0 ? 0 : d);
+        bytes.push((n >> 16) & 255);
+        if (c >= 0) bytes.push((n >> 8) & 255);
+        if (d >= 0) bytes.push(n & 255);
+    }
+    let out = "";
+    for (let i = 0; i < bytes.length; ) {
+        const b0 = bytes[i++];
+        if (b0 < 0x80) { out += String.fromCharCode(b0); continue; }
+        if (b0 < 0xE0) { out += String.fromCharCode(((b0 & 0x1F) << 6) | ((bytes[i++] || 0) & 0x3F)); continue; }
+        if (b0 < 0xF0) { out += String.fromCharCode(((b0 & 0x0F) << 12) | (((bytes[i++] || 0) & 0x3F) << 6) | ((bytes[i++] || 0) & 0x3F)); continue; }
+        const cp = (((b0 & 0x07) << 18) | (((bytes[i++] || 0) & 0x3F) << 12) | (((bytes[i++] || 0) & 0x3F) << 6) | ((bytes[i++] || 0) & 0x3F)) - 0x10000;
+        out += String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
+    }
+    return out;
+}
+const QQ_ENT = { "&apos;": "'", "&#39;": "'", "&quot;": "\"", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&#10;": "\n", "&nbsp;": " " };
+const qqUnescape = s => String(s || "").replace(/&(?:apos|quot|amp|lt|gt|nbsp|#39|#10);/g, m => QQ_ENT[m] || m);
+
+function qqSongLyrics(mid, done) {
+    const body = JSON.stringify({
+        comm: { ct: "19", cv: "1859", uin: "0" },
+        req: { module: "music.musichallSong.PlayLyricInfo", method: "GetPlayLyricInfo", param: { songMID: mid, trans: 1 } },
+    });
+    trHttp("POST", "https://u.y.qq.com/cgi-bin/musicu.fcg", body, { "Content-Type": "application/json" }, (st, txt) => {
+        if (!st) { done(null, "OFFLINE"); return; }
+        let d = null;
+        try { d = JSON.parse(txt); } catch (e) { d = null; }
+        const data = d && d.req && d.req.code === 0 ? d.req.data : null;
+        if (!data) { done(null); return; }
+        const lrc = data.lyric ? qqUnescape(b64Utf8(data.lyric)) : "";
+        const tlyric = data.trans ? qqUnescape(b64Utf8(data.trans)) : "";
+        done({ lrc, tlyric, mid }, "");
+    });
+}
+
+function qqDetails(mids, done) {
+    const list = (mids || []).filter(Boolean).slice(0, 10);
+    if (!list.length) { done(new Map()); return; }
+    const req = { comm: { ct: "19", cv: "1859", uin: "0" } };
+    list.forEach((m, i) => { req["r" + i] = { module: "music.pf_song_detail_svr", method: "get_song_detail_yqq", param: { song_mid: m } }; });
+    trHttp("POST", "https://u.y.qq.com/cgi-bin/musicu.fcg", JSON.stringify(req), { "Content-Type": "application/json" }, (st, txt) => {
+        const map = new Map();
+        if (st) try {
+            const d = JSON.parse(txt);
+            list.forEach((m, i) => {
+                const ti = d && d["r" + i] && d["r" + i].data && d["r" + i].data.track_info;
+                if (ti) map.set(m, { interval: +ti.interval || 0, album: (ti.album && (ti.album.name || ti.album.title)) || "",
+                                     title: ti.name || ti.title || "", artist: (ti.singer || []).map(a => a.name).filter(Boolean).join(" / ") });
+            });
+        } catch (e) { /* leave map partial */ }
+        done(map);
+    });
+}
+
+function qqFetch(handle, done) {
+    const [artist, title] = TF_NE.EvalWithMetadb(handle).split("\u0001").map(v => v.trim());
+    const len = hLength(handle);
+    if (!title || !(len > 0)) { done(null); return; }
+    const file = TR_DIR + `qq1-${fnv(`${artist}|${title}|${Math.round(len)}`)}.json`;
+    if (utils.IsFile(file)) {
+        try {
+            const c = JSON.parse(utils.ReadTextFile(file, 65001));
+            if (!c.none) { done(c); return; }
+            if (Date.now() - c.none < NE_MISS_DAYS * 864e5) { done(null); return; }
+        } catch (e) { /* look up again */ }
+    }
+    const save = c => { if (!utils.IsDirectory(TR_DIR)) utils.CreateFolder(TR_DIR); utils.WriteTextFile(file, JSON.stringify(c), false); };
+    const norm = s => String(s || "").toLowerCase().replace(/[\s\-–—_'’"“”.,!?()（）\[\]【】「」~·・]/g, "");
+    const q = [title, artist].filter(Boolean).join(" ");
+    trHttp("GET", `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${encodeURIComponent(q)}&format=json`, "", null, (st, txt) => {
+        if (!st) { done(null, "OFFLINE"); return; }
+        let items = [];
+        try { items = (((JSON.parse(txt).data || {}).song || {}).itemlist) || []; } catch (e) { items = []; }
+        const matched = items.filter(s => s && s.mid && sameTitle(title, [s.name]));
+        if (!matched.length) { save({ none: Date.now() }); done(null); return; }
+        qqDetails(matched.slice(0, 6).map(s => s.mid), det => {
+            const cands = matched
+                .map(s => { const info = det.get(s.mid); return { mid: s.mid, name: s.name, dt: info ? info.interval : 0 }; })
+                .filter(c => !c.dt || Math.abs(c.dt - len) <= 5)
+                .sort((a, b) => (norm(b.name) === norm(title)) - (norm(a.name) === norm(title)) || Math.abs((a.dt || len) - len) - Math.abs((b.dt || len) - len))
+                .slice(0, 3);
+            let fallback = null;
+            const next = i => {
+                if (i >= cands.length) { const c = fallback || { none: Date.now() }; save(c); done(c.none ? null : c); return; }
+                qqSongLyrics(cands[i].mid, d => {
+                    if (d && d.lrc && d.tlyric) { const c = { lrc: d.lrc, tlyric: d.tlyric, id: d.mid }; save(c); done(c); return; }
+                    if (d && d.lrc && !fallback) fallback = { lrc: d.lrc, tlyric: "", id: d.mid };
+                    next(i + 1);
+                });
+            };
+            next(0);
+        });
+    });
+}
+
+function qqLyrics(handle, onFound, onMiss = () => {}) {
+    const S = trSettings();
+    if (!lyrQq()) { onMiss(); return; }
+    LYR.src = "QQ"; LYR.state = "SEARCHING";
+    qqFetch(handle, (c, why) => {
+        if (!c) { LYR.state = why === "OFFLINE" ? "OFFLINE" : "NOT FOUND"; onMiss(why); return; }
+        const zh = S.community && S.target.startsWith("zh");
+        const lines = neteaseLines(c, zh);
+        if (!lines.length) { LYR.state = "NOT FOUND"; onMiss(); return; }
+        const two = lines.some(l => l.b);
+        onFound({ lines, source: "QQ", langs: two ? 2 : 1, translated: two ? "qq" : "" });
+    });
+}
+
+// Manual lyrics search across LRCLIB, NetEase, and QQ Music; onUpdate(results, pending) fires as sources finish.
+function lyricsManualSearch(query, source, onUpdate) {
+    const q = String(query || "").trim(), want = source || "all";
+    const ctl = { dead: false, cancel() { this.dead = true; } };
+    if (!q) { onUpdate([], false); return ctl; }
+    const srcs = want === "all" ? ["lrclib", "netease", "qq"] : [want];
+    let pending = srcs.length;
+    const bySrc = { lrclib: [], netease: [], qq: [] };
+    const emit = () => {
+        if (ctl.dead) return;
+        const out = [];
+        for (const s of srcs) out.push(...bySrc[s]);
+        onUpdate(out, pending > 0);
+    };
+    const finish = (s, list) => { bySrc[s] = list; pending = Math.max(0, pending - 1); emit(); };
+
+    if (srcs.includes("lrclib")) {
+        trHttp("GET", `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, "", null, (st, txt) => {
+            if (ctl.dead) return;
+            let body = [];
+            try { if (st) body = JSON.parse(txt); } catch (e) { body = []; }
+            const list = Array.isArray(body) ? body.filter(r => r && (r.syncedLyrics || r.plainLyrics)).slice(0, 12).map(r => ({
+                source: "LRCLIB", id: String(r.id || r.trackName || ""), title: r.trackName || "",
+                artist: r.artistName || "", album: r.albumName || "", duration: Math.round(+r.duration || 0),
+                synced: !!r.syncedLyrics, lrc: r.syncedLyrics || "", plain: r.plainLyrics || "",
+            })) : [];
+            finish("lrclib", list);
+        });
+    }
+    if (srcs.includes("netease")) {
+        trHttp("GET", `https://music.163.com/api/cloudsearch/pc?type=1&limit=12&s=${encodeURIComponent(q)}`, "", null, (st, txt) => {
+            if (ctl.dead) return;
+            let songs = [];
+            try { if (st) songs = ((JSON.parse(txt).result || {}).songs) || []; } catch (e) { songs = []; }
+            const list = songs.slice(0, 12).map(s => ({
+                source: "NETEASE", id: String(s.id), title: s.name || "",
+                artist: (s.ar || []).map(a => a.name).filter(Boolean).join(" / "),
+                album: (s.al && s.al.name) || "", duration: Math.round((+s.dt || 0) / 1000), synced: true,
+            }));
+            finish("netease", list);
+        });
+    }
+    if (srcs.includes("qq")) {
+        trHttp("GET", `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${encodeURIComponent(q)}&format=json`, "", null, (st, txt) => {
+            if (ctl.dead) return;
+            let items = [];
+            try { if (st) items = ((((JSON.parse(txt).data || {}).song || {}).itemlist) || []).filter(s => s && s.mid).slice(0, 10); } catch (e) { items = []; }
+            if (!items.length) { finish("qq", []); return; }
+            qqDetails(items.map(s => s.mid), det => {
+                if (ctl.dead) return;
+                const list = items.map(s => {
+                    const info = det.get(s.mid);
+                    return { source: "QQ", id: s.mid, title: (info && info.title) || s.name || "",
+                             artist: (info && info.artist) || s.singer || "", album: (info && info.album) || "",
+                             duration: info ? info.interval : 0, synced: true };
+                });
+                finish("qq", list);
+            });
+        });
+    }
+    return ctl;
+}
+
+function lyricsPickFetch(cand, done) {
+    if (!cand) { done(null); return; }
+    if (cand.source === "LRCLIB") {
+        done({ source: "LRCLIB", lrc: cand.lrc || "", plain: cand.plain || "", tlyric: "", id: cand.id, title: cand.title, artist: cand.artist });
+        return;
+    }
+    if (cand.source === "NETEASE") {
+        trHttp("GET", `https://music.163.com/api/song/lyric?id=${cand.id}&lv=1&tv=-1&rv=-1`, "", null, (st, txt) => {
+            if (!st) { done(null, "OFFLINE"); return; }
+            let d = null;
+            try { d = JSON.parse(txt); } catch (e) { d = null; }
+            const lrc = (d && d.lrc && d.lrc.lyric) || "", tlyric = (d && d.tlyric && d.tlyric.lyric) || "", romalrc = (d && d.romalrc && d.romalrc.lyric) || "";
+            if (!lrc) { done(null); return; }
+            done({ source: "NETEASE", lrc, tlyric, romalrc, id: cand.id, title: cand.title, artist: cand.artist });
+        });
+        return;
+    }
+    if (cand.source === "QQ") {
+        qqSongLyrics(cand.id, (d, err) => {
+            if (!d || !d.lrc) { done(null, err); return; }
+            done({ source: "QQ", lrc: d.lrc, tlyric: d.tlyric || "", id: cand.id, title: cand.title, artist: cand.artist });
+        });
+        return;
+    }
+    done(null);
 }
 
 // ---------------------------------------------------------------------------------------------------------- entry

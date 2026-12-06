@@ -111,19 +111,40 @@ function setLyricsTrans(v) {
     if (T.handle) { T.lyrics = null; npChanged(false, T.handle); }
     clock.wake(); window.Repaint();
 }
-// the state chip's menu: the same four as MENU › Audio Archive › Translate lyrics, at the chip, and romanized lyrics
+// Right-click / state chip menu in Lyrics view: search & pick, reload, reset manual pick, source & translation.
 function lyricsTransMenu(x, y) {
     const m = window.CreatePopupMenu();
-    LYR_TRANS.forEach(([, name], i) => m.AppendMenuItem(0, 1 + i, tr(name)));
-    m.CheckMenuRadioItem(1, LYR_TRANS.length, 1 + Math.max(0, LYR_TRANS.findIndex(([k]) => k === STATE.lyricsTrans)));
+    m.AppendMenuItem(T.handle ? 0 : 1, 60, tr("Search & choose lyrics…"));
+    m.AppendMenuItem(T.handle ? 0 : 1, 61, tr("Reload lyrics"));
+    if (T.lyrics && T.lyrics.picked) m.AppendMenuItem(0, 62, tr("Reset chosen lyrics"));
     m.AppendMenuSeparator();
+    const sm = window.CreatePopupMenu();
+    LYR_SOURCES.forEach(([, name], i) => sm.AppendMenuItem(0, 70 + i, tr(name)));
+    sm.CheckMenuRadioItem(70, 70 + LYR_SOURCES.length - 1, 70 + Math.max(0, LYR_SOURCES.findIndex(([k]) => k === STATE.lyricsSource)));
+    sm.AppendMenuSeparator();
+    sm.AppendMenuItem((STATE.lyricsNeteaseAuto ? 0x8 : 0) | (STATE.lyricsSource === "auto" ? 0 : 0x1), 79, tr("AUTO: ask NetEase / QQ when LRCLIB has none"));
+    sm.AppendTo(m, 0, tr("Lyrics source"));
+    const tm = window.CreatePopupMenu();
+    LYR_TRANS.forEach(([, name], i) => tm.AppendMenuItem(0, 1 + i, tr(name)));
+    tm.CheckMenuRadioItem(1, LYR_TRANS.length, 1 + Math.max(0, LYR_TRANS.findIndex(([k]) => k === STATE.lyricsTrans)));
+    tm.AppendTo(m, 0, tr("Translate lyrics"));
     m.AppendMenuItem(STATE.lyricsRoma ? 0x8 : 0, 50, tr("Romanized lyrics (Japanese, Korean)"));
+    m.AppendMenuSeparator();
     m.AppendMenuItem(lrcPath(T.handle) ? 0 : 1, 51, tr("Edit lyrics (.lrc)…"));
     const id = m.TrackPopupMenu(x, y, 0);
     if (id > 0 && id <= LYR_TRANS.length) setLyricsTrans(LYR_TRANS[id - 1][0]);
-    // the MENU's sender rule: frame.js saves it and broadcasts, and NotifyOthers skips this panel, so it reloads here
     else if (id === 50) { STATE.lyricsRoma = !STATE.lyricsRoma; send("lyrics-roma", STATE.lyricsRoma); if (T.handle) { T.lyrics = null; npChanged(false, T.handle); } window.Repaint(); }
     else if (id === 51) editLyrics();
+    else if (id === 60) openLyricsPicker();
+    else if (id === 61 && T.handle) { clearLyricsCache(T.handle); T.lyrics = null; npChanged(false, T.handle); }
+    else if (id === 62 && T.handle) { clearPickedLyrics(T.handle); T.lyrics = null; npChanged(false, T.handle); }
+    else if (id >= 70 && id < 70 + LYR_SOURCES.length) setLyricsSource(LYR_SOURCES[id - 70][0]);
+    else if (id === 79) {
+        STATE.lyricsNeteaseAuto = !STATE.lyricsNeteaseAuto;
+        send("lyrics-netease-auto", STATE.lyricsNeteaseAuto);
+        if (T.handle) { T.lyrics = null; npChanged(false, T.handle); }
+        clock.wake(); window.Repaint();
+    }
 }
 
 // Edit lyrics: the track's own .lrc (same name, next to it) in Notepad. When there is none, it is made from the lyrics
@@ -162,23 +183,27 @@ function editLyrics() {
 
 function npChanged(same, h, what) {
     if (what === "cover") { dirty.card = true; window.Repaint(); return; }
-    if (!h) T.lyrics = null;
+    if (!h) { T.lyrics = null; closeLyricsPicker(); }
     else if (!same) {
-        // AUTO (the default): lyrics found online replace none, or plain (unsynced) ones from the file, so synced lyrics
-        // follow the song. LRCLIB and NETEASE are fixed sources and the only ones allowed to supply lyrics while they
-        // are on: the file's are not used at all, so what the switch says is what is shown. When they have nothing the
-        // panel reports no lyrics instead of quietly falling back to the file.
-        const src = STATE.lyricsSource, fixed = lyrFixed();
+        closeLyricsPicker();
+        // AUTO (the default): manual per-track pick, then file (.lrc / tags), then online fallback LRCLIB -> NetEase -> QQ.
+        // Fixed sources (LRCLIB, NETEASE, QQ) ignore local files and picks so what the switch says is what is shown.
+        const src = STATE.lyricsSource, fixed = lyrFixed(), S = trSettings();
         lyricsWas = lyricsKey();
-        T.lyrics = fixed ? null : loadLyrics(h);
+        const picked = fixed ? null : loadPickedLyrics(h, S.community && S.target.startsWith("zh"));
+        T.lyrics = picked || (fixed ? null : loadLyrics(h));
         trLyrics(h);
         LYR.src = "";   // a new track: no source has been asked yet (the notice names whichever one is, see drawLyricsView)
         const unsynced = () => !T.lyrics || T.lyrics.synced === false;
-        const found = L => { if (sameHandle(h) && (fixed || unsynced())) { T.lyrics = L; lyrIdx = -1; LYR_SCROLL.n = 0; dirty.left = true; trLyrics(h); clock.wake(); window.Repaint(); } };
-        // LRCLIB first; only under AUTO does NetEase follow it (lib/translate.js; which source is on is lyrLrclib/lyrNetease)
-        const ne = () => neteaseLyrics(h, L => { if (sameHandle(h)) { LYR.state = ""; found(L); } });
-        if (lyrLrclib()) lyricsOnline(h, found, () => { if (src === "auto") ne(); });
-        else if (lyrNetease()) ne();
+        if (!picked) {
+            const found = L => { if (sameHandle(h) && (fixed || unsynced())) { T.lyrics = L; lyrIdx = -1; LYR_SCROLL.n = 0; dirty.left = true; trLyrics(h); clock.wake(); window.Repaint(); } };
+            const done = () => { if (sameHandle(h)) window.Repaint(); };
+            const qq = () => qqLyrics(h, L => { if (sameHandle(h)) { LYR.state = ""; found(L); } }, done);
+            const ne = () => neteaseLyrics(h, L => { if (sameHandle(h)) { LYR.state = ""; found(L); } }, () => { if (src === "auto") qq(); else done(); });
+            if (lyrLrclib()) lyricsOnline(h, found, () => { if (src === "auto") ne(); else done(); });
+            else if (lyrNetease()) ne();
+            else if (lyrQq()) qq();
+        }
         lyrIdx = -1; LYR_SCROLL.n = 0;
         waveLoad(h, () => { if (STATE.view === "signal") window.Repaint(); });
         clock.wake();
@@ -285,6 +310,7 @@ onMessage("state", () => {
     styleShown(STATE.view === "style");
     onlineShown(STATE.view === "online");
     if (on) clock.wake();
+    if (STATE.view !== "lyrics" && LYR_PICK.open) closeLyricsPicker();
     if (visible()) { loadTrack(); clock.wake(); }
     if (STATE.mini !== miniWas) { miniWas = STATE.mini; if (STATE.mini) { loadTrack(); clock.wake(); } }
     window.Repaint();
@@ -421,23 +447,182 @@ function drawLyricsView(gr) {
         lines: [[tr("FILE NOT FOUND"), 0], [tr("DECODER · NO INPUT"), 0], [tr("ADVANCING TO NEXT TRACK"), 1]] });
     else if (!T.info) drawAlert(gr, g, { head: [tr("SYSTEM NOTICE"), tr("PLAYBACK · 03")], title: tr("STANDBY"), wait: tr("AWAITING SIGNAL"),
         lines: [[tr("NO TRACK LOADED"), 0], [tr("OUTPUT · IDLE"), 0]], tone: C["fg-soft"] });
+    else if (LYR_PICK.open) drawLyricsPicker(gr, g);
     else if (T.lyrics) drawLyrics(gr, g);
     else {
-        // the source actually being asked, not the configured one: under AUTO it moves from LRCLIB to NetEase
-        const srcName = tr(LYR.src === "NETEASE" ? "NETEASE" : "LRCLIB");
+        // the source actually being asked, not the configured one: under AUTO it moves LRCLIB -> NetEase -> QQ
+        const srcName = tr(LYR.src === "NETEASE" ? "NETEASE" : LYR.src === "QQ" ? "QQ" : "LRCLIB");
         const online = tr(!lyrOnline() ? "OFF" : LYR.state || "NOT FOUND"), searching = LYR.state === "SEARCHING";
-        // what the notice lists is what was actually looked at: a fixed source only its own lookup, LOCAL only the file
-        // and the tag (it never goes online, so a "LRCLIB · OFF" line described something that was never tried), AUTO both
+        const mt = lyricsMissingTags(T.handle);
         const file = [[tr("LRC FILE · NOT FOUND"), 0], [tr("LYRICS TAG · NOT FOUND"), 0]];
         const remote = [[`${srcName} · ${online}`, searching ? 1 : 0]], done = [[tr("PLAYBACK CONTINUES"), 1]];
-        // AUTO without its NetEase fallback stops at LRCLIB: say so where the miss is reported, with the switch on the
-        // line itself (it sat only in MENU › Lyrics source, off by default outside a Chinese Windows, and read as AUTO
-        // skipping NetEase)
-        if (STATE.lyricsSource === "auto" && !STATE.lyricsNeteaseAuto && LYR.state === "NOT FOUND") remote.push([tr("NETEASE · OFF IN AUTO · CLICK TO ALLOW"), 0, "lyr-ne-auto"]);
+        if (mt.any) {
+            const missKey = mt.missingArtist && mt.missingTitle ? "MISSING TAGS · TITLE & ARTIST"
+                          : mt.missingArtist ? "MISSING TAGS · NO ARTIST TAG" : "MISSING TAGS · NO TITLE TAG";
+            remote.unshift([tr(missKey), 0]);
+        }
+        if (STATE.lyricsSource === "auto" && !STATE.lyricsNeteaseAuto && LYR.state === "NOT FOUND") remote.push([tr("NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW"), 0, "lyr-ne-auto"]);
+        if (T.handle) remote.push([tr("SEARCH & CHOOSE LYRICS…"), 0, "lyr-pick"]);
         const lines = lyrFixed() ? [...remote, ...done] : lyrOnline() ? [...file, ...remote, ...done] : [...file, ...done];
         drawAlert(gr, g, { head: [tr("SYSTEM NOTICE"), tr("LYRICS · 03")], title: tr(searching ? "SEARCHING" : "NO LYRICS"), wait: tr(searching ? "QUERYING {0}" : "AWAITING INPUT", srcName), lines,
             tone: C["fg-soft"], mark: C.fg });   // a notice, not a fault: the accent stays with WARNING
     }
+}
+
+// Inline Swiss-styled Lyrics Search & Picker overlay inside the center frame
+const LYR_PICK = { open: false, focus: false, caret: true, caretTimer: 0, F: makeField(""), src: "all",
+                   loading: false, picking: false, items: [], scroll: 0, maxScroll: 0, ctl: null, handle: null };
+const LYR_PICK_SRCS = [["all", "ALL"], ["lrclib", "LRCLIB"], ["netease", "NETEASE"], ["qq", "QQ"]];
+function focusLyricsPickField(on) {
+    if (LYR_PICK.focus === !!on) return;
+    LYR_PICK.focus = !!on;
+    fieldFocus(LYR_PICK.focus);
+    window.ClearInterval(LYR_PICK.caretTimer);
+    LYR_PICK.caretTimer = 0;
+    LYR_PICK.caret = true;
+    if (LYR_PICK.focus) LYR_PICK.caretTimer = window.SetInterval(() => { LYR_PICK.caret = !LYR_PICK.caret; window.Repaint(); }, 530);
+}
+function openLyricsPicker() {
+    if (!T.handle) return;
+    if (LYR_PICK.ctl) LYR_PICK.ctl.cancel();
+    const mt = lyricsMissingTags(T.handle);
+    LYR_PICK.open = true; LYR_PICK.handle = T.handle; LYR_PICK.picking = false; LYR_PICK.scroll = 0;
+    fieldSetText(LYR_PICK.F, mt.query || "");
+    focusLyricsPickField(true);
+    if (LYR_PICK.F.text) runLyricsPickSearch(); else { LYR_PICK.items = []; LYR_PICK.loading = false; }
+    window.Repaint();
+}
+function closeLyricsPicker() {
+    if (!LYR_PICK.open) return;
+    if (LYR_PICK.ctl) { LYR_PICK.ctl.cancel(); LYR_PICK.ctl = null; }
+    focusLyricsPickField(false);
+    LYR_PICK.open = false; LYR_PICK.loading = false; LYR_PICK.picking = false;
+    window.Repaint();
+}
+function runLyricsPickSearch() {
+    if (LYR_PICK.ctl) { LYR_PICK.ctl.cancel(); LYR_PICK.ctl = null; }
+    const q = LYR_PICK.F.text.trim();
+    LYR_PICK.scroll = 0;
+    if (!q) { LYR_PICK.items = []; LYR_PICK.loading = false; window.Repaint(); return; }
+    LYR_PICK.loading = true; LYR_PICK.items = [];
+    window.Repaint();
+    LYR_PICK.ctl = lyricsManualSearch(q, LYR_PICK.src, (items, pending) => {
+        if (!LYR_PICK.open) return;
+        LYR_PICK.items = items;
+        LYR_PICK.loading = pending;
+        window.Repaint();
+    });
+}
+function applyPickedCandidate(cand) {
+    const h = T.handle;
+    if (!h || !cand || LYR_PICK.picking) return;
+    LYR_PICK.picking = true;
+    window.Repaint();
+    lyricsPickFetch(cand, data => {
+        LYR_PICK.picking = false;
+        if (!sameHandle(h)) return;
+        if (!data || (!data.lrc && !data.plain)) { window.Repaint(); return; }
+        savePickedLyrics(h, data);
+        if (lyrFixed()) {
+            STATE.lyricsSource = "auto";
+            send("lyrics-source", "auto");
+        }
+        const S = trSettings();
+        const L = loadPickedLyrics(h, S.community && S.target.startsWith("zh"));
+        if (L) {
+            T.lyrics = L; lyrIdx = -1; LYR_SCROLL.n = 0; dirty.left = true;
+            LYR.state = ""; trLyrics(h); clock.wake();
+        }
+        closeLyricsPicker();
+    });
+}
+function drawLyricsPicker(gr, g) {
+    const px = g.x0 + dp(32), pw = Math.max(dp(240), g.x1 - g.x0 - dp(64)), py = dp(80), ph = Math.max(dp(180), H - dp(24) - py);
+    gr.FillSolidRect(px, py, pw, ph, C.bg);
+    box(gr, px, py, pw, ph, C.fg, HAIR);
+    const barH = dp(26);
+    gr.FillSolidRect(px, py, pw, barH, C.fg);
+    const ts = st(ST.anaL, C.bg, C.fg), hy = py + Math.round((barH - labelHeight(ST.anaL)) / 2);
+    gr.FillSolidRect(px + dp(10), py + Math.round(barH / 2 - dp(2.5)), dp(5), dp(5), C.accent);
+    label(gr, tr("SEARCH LYRICS"), ts, px + dp(22), hy);
+    const closeW = dp(18) + labelWidth(tr("CLOSE"), ts), closeX = px + pw - closeW;
+    const chov = hover && hover.id === "lyr-pick-close";
+    if (chov) gr.FillSolidRect(closeX, py, closeW, barH, C.accent);
+    label(gr, tr("CLOSE"), st(ST.anaL, chov ? C["on-accent"] : C.bg, chov ? C.accent : C.fg), px + pw - dp(10), hy, 2);
+    hits.add("lyr-pick-close", closeX, py, closeW, barH);
+
+    // Source tabs
+    let sx = px + dp(14);
+    const sy = py + barH + dp(10), sh = dp(20), sst = st(ST.tiny, 0);
+    for (const [k, nm] of LYR_PICK_SRCS) {
+        const lbl = tr(nm), on = LYR_PICK.src === k, sw = dp(16) + labelWidth(lbl, sst);
+        const hov = hover && hover.id === "lyr-pick-src" && hover.data === k;
+        if (on) gr.FillSolidRect(sx, sy, sw, sh, C.fg);
+        else box(gr, sx, sy, sw, sh, hov ? C.accent : C["line-faint"], HAIR);
+        label(gr, lbl, st(ST.tiny, on ? C.bg : hov ? C.fg : C["text-muted"], on ? C.fg : C.bg), sx + dp(8), sy + Math.round((sh - labelHeight(ST.tiny)) / 2));
+        hits.add("lyr-pick-src", sx, sy, sw, sh, k);
+        sx += sw + dp(6);
+    }
+
+    // Search input + SEARCH button
+    const iy = sy + sh + dp(10), ih = dp(28), goLbl = tr("SEARCH"), goW = dp(20) + labelWidth(goLbl, st(ST.tiny, 0));
+    const iw = Math.max(dp(80), pw - dp(28) - goW - dp(8)), ix = px + dp(14);
+    box(gr, ix, iy, iw, ih, LYR_PICK.focus ? C.fg : C["line-faint"], HAIR);
+    if (!LYR_PICK.F.text) {
+        const phSt = st(ST.tiny, C["text-muted"], C.bg);
+        label(gr, tr("Artist or track title…"), phSt, ix + dp(8), iy + Math.round((ih - labelHeight(ST.tiny)) / 2));
+    }
+    if (LYR_PICK.focus || LYR_PICK.F.text) fieldDraw(gr, LYR_PICK.F, ix + dp(8), iy, iw - dp(16), ih, fontFor(LYR_PICK.F.text || "x", 11, 400), C.fg, LYR_PICK.focus, LYR_PICK.caret);
+    hits.add("lyr-pick-field", ix, iy, iw, ih);
+    const gx = ix + iw + dp(8), ghov = hover && hover.id === "lyr-pick-go";
+    gr.FillSolidRect(gx, iy, goW, ih, ghov ? C.accent : C.fg);
+    label(gr, goLbl, st(ST.tiny, ghov ? C["on-accent"] : C.bg, ghov ? C.accent : C.fg), gx + goW / 2, iy + Math.round((ih - labelHeight(ST.tiny)) / 2), 1);
+    hits.add("lyr-pick-go", gx, iy, goW, ih);
+
+    // Optional missing-tag hint + status
+    let ly = iy + ih + dp(8);
+    const mt = lyricsMissingTags(T.handle);
+    if (mt.any) {
+        const hint = tr("Embedded tags are incomplete — edit the query above to search manually.");
+        label(gr, fitLabel(hint, st(ST.tiny, C.accent), pw - dp(28)), st(ST.tiny, C.accent), px + dp(14), ly);
+        ly += dp(18);
+    }
+    hline(gr, px + dp(14), ly, pw - dp(28));
+    ly += dp(6);
+
+    const listH = py + ph - dp(10) - ly, rowH = dp(46);
+    if (LYR_PICK.picking) {
+        label(gr, tr("LOADING LYRICS …"), st(ST.anaL, C.accent), px + dp(14), ly + dp(12));
+        return;
+    }
+    if (!LYR_PICK.items.length) {
+        const msg = LYR_PICK.loading ? tr("SEARCHING …") : LYR_PICK.F.text.trim() ? tr("NO RESULTS") : tr("Enter a query above and press Enter.");
+        label(gr, msg, st(ST.anaL, C["text-muted"]), px + dp(14), ly + dp(12));
+        return;
+    }
+    LYR_PICK.maxScroll = Math.max(0, LYR_PICK.items.length * rowH - listH);
+    LYR_PICK.scroll = clamp(LYR_PICK.scroll, 0, LYR_PICK.maxScroll);
+    const from = hits.size();
+    gr.PushClip(px + HAIR, ly, pw - 2 * HAIR, Math.max(1, listH));
+    LYR_PICK.items.forEach((c, idx) => {
+        const ry = ly + idx * rowH - LYR_PICK.scroll;
+        if (ry + rowH < ly || ry > ly + listH) return;
+        const hov = hover && hover.id === "lyr-pick-item" && hover.data === idx;
+        if (hov) gr.FillSolidRect(px + dp(6), ry, pw - dp(12), rowH - dp(2), withAlpha(C.fg, .06));
+        const srcTag = tr(c.source), dur = c.duration > 0 ? fmtTime(c.duration) : "--:--";
+        const tagW = labelWidth(srcTag, sst) + dp(12), durW = labelWidth(dur, sst) + dp(8);
+        const rx = px + pw - dp(14), txMax = Math.max(dp(60), pw - dp(28) - tagW - durW - dp(16));
+        text(gr, c.title || tr("UNTITLED"), 11.5, 600, C.fg, px + dp(14), ry + dp(4), txMax, dp(18));
+        const sub = [c.artist, c.album, c.synced ? "" : tr("UNSYNCED")].filter(Boolean).join("  ·  ");
+        text(gr, sub || "—", 9.5, 400, C["text-muted"], px + dp(14), ry + dp(23), txMax, dp(16));
+        label(gr, dur, st(ST.tiny, C["text-muted"]), rx - tagW - dp(8), ry + dp(14), 2);
+        const bx = rx - tagW, by = ry + dp(12), bh = dp(18);
+        box(gr, bx, by, tagW, bh, hov ? C.accent : C["line-faint"], HAIR);
+        label(gr, srcTag, st(ST.tiny, hov ? C.accent : C["fg-soft"]), bx + tagW / 2, by + Math.round((bh - labelHeight(ST.tiny)) / 2), 1);
+        hits.add("lyr-pick-item", px + dp(6), ry, pw - dp(12), rowH - dp(2), idx);
+    });
+    gr.PopClip();
+    hits.clipY(from, ly, ly + listH);
 }
 
 // the Swiss frame of the centre field (under the lyrics or the pop-up)
@@ -449,7 +634,7 @@ function drawLyricsFrame(gr, g) {
     const L = T.lyrics, playing = fb.IsPlaying && !fb.IsPaused, lx = g.x0 + dp(40), ty = dp(30);
     gr.FillSolidRect(lx, ty + dp(2), dp(5), dp(5), C.fg);
     const lw = label(gr, tr("LYRICS MONITOR  ·  03"), st(LF_ST.head, C.fg), lx + dp(15), ty - dp(2));
-    const state = T.missing ? tr("FAULT") : !T.info ? tr("STANDBY") : L ? `${tr(L.source)} · ${tr(L.synced === false ? "UNSYNCED" : !L.translated ? "SYNCED" : L.translated === "netease" ? "TR" : "MT")}` : tr("NO LYRICS");
+    const state = T.missing ? tr("FAULT") : !T.info ? tr("STANDBY") : L ? `${tr(L.source)} · ${tr(L.synced === false ? "UNSYNCED" : !L.translated ? "SYNCED" : L.translated === "netease" || L.translated === "qq" ? "TR" : "MT")}` : tr("NO LYRICS");
     const cx0 = lx + dp(15) + lw + dp(14), cw = chip(gr, state, cx0, dp(24), dp(18), L && playing ? "acc" : "inv", 8.5, C.bg);
     // The state chip opens the translation source menu (its TR / MT is that setting's doing); the lyrics source is the
     // switch below it. Both are drawn before the early return below, so they stay reachable while the panel reports
@@ -866,6 +1051,14 @@ function on_mouse_lbtn_down(x, y, mask) {
     if (STATE.mini) { miniDown(x, y); return; }
     if ((STATE.view === "lyrics" || STATE.view === "archive") && sideDragStart(x)) return;
     const a = hits.at(x, y);
+    if (STATE.view === "lyrics" && LYR_PICK.open && a && a.id === "lyr-pick-field") {
+        focusLyricsPickField(true);
+        fieldDown(LYR_PICK.F, x, !!(mask & 4));
+        LYR_PICK.caret = true;
+        window.Repaint();
+        return;
+    }
+    if (LYR_PICK.focus && (!a || a.id !== "lyr-pick-field")) { focusLyricsPickField(false); window.Repaint(); }
     // a press on a control: no double-click on a case can follow from an earlier click (archiveDoubleClick)
     if (a && STATE.view === "archive") AR.lastClick = null;
     if (STATE.view === "style") styleDown(x, a, mask, y);
@@ -876,6 +1069,11 @@ function on_mouse_lbtn_down(x, y, mask) {
 }
 function on_mouse_move(x, y, mask) {
     if (STATE.mini) { miniMouseMove(x, mask, hits.at(x, y), y); return; }
+    if (STATE.view === "lyrics" && LYR_PICK.open && LYR_PICK.F.drag) {
+        if (mask & 1) { fieldDrag(LYR_PICK.F, x); LYR_PICK.caret = true; window.Repaint(); } else fieldUp(LYR_PICK.F);
+        window.SetCursor(32513);
+        return;
+    }
     // (a drag whose button went up outside the panel ends at the next move)
     if (GRID.drag) { if (mask & 0x0001) gridBarMove(y); else gridBarUp(); return; }
     if (AR.rulerDrag) { if (mask & 0x0001) rulerMove(x); else rulerUp(); return; }
@@ -886,9 +1084,11 @@ function on_mouse_move(x, y, mask) {
     const a = hits.at(x, y), onCase = STATE.view === "archive" && archiveMouseMove(x, y, a);
     if (STATE.view === "style") styleMouseMove(a);
     if (STATE.view === "online") onlineMouseMove(a, x);
-    window.SetCursor(a || onCase ? 32649 : 32512);
-    if ((a && a.id) !== (hover && hover.id) && (STATE.view === "lyrics" || STATE.view === "signal")) window.Repaint();
-    hover = a;
+    window.SetCursor(a && a.id === "lyr-pick-field" ? 32513 : a || onCase ? 32649 : 32512);
+    if (STATE.view === "lyrics" || STATE.view === "signal") {
+        const key = a ? a.id + ":" + a.data : "", old = hover ? hover.id + ":" + hover.data : "";
+        if (key !== old) { hover = a; window.Repaint(); }
+    } else hover = a;
     // the card's RATING row: the rating its marks would give, previewed
     const n = a && a.id === "rate" ? ratingAt(x, a.x + a.data.pad, a.data.size) : 0;
     if (n !== NP_RATE.hover) { NP_RATE.hover = n; dirty.card = true; window.Repaint(); }
@@ -905,6 +1105,11 @@ function on_mouse_leave() {
 function on_mouse_lbtn_dblclk(x, y) {
     // the mini player: a double-click off its keys goes back to the full window
     if (STATE.mini) { if (!hits.at(x, y)) send("mini", false); return; }
+    if (STATE.view === "lyrics" && LYR_PICK.open) {
+        const a = hits.at(x, y);
+        if (a && a.id === "lyr-pick-field") { fieldDblClick(LYR_PICK.F, x); window.Repaint(); }
+        return;
+    }
     // an edge: its column back to the width it came with
     const e = (STATE.view === "lyrics" || STATE.view === "archive") && sideEdgeAt(x);
     if (e) { STATE.sides = pickSides(Object.assign({}, STATE.sides, { [e.key]: SIDES_START[e.key] })); sidesChanged(); sendSide(e.key, SIDES_START[e.key], true); return; }
@@ -921,6 +1126,11 @@ function on_mouse_wheel(step) {
     if (STATE.view === "archive") { archiveWheel(step); return; }
     if (STATE.view === "style") { styleWheel(step); return; }
     if (STATE.view === "online") { onlineWheel(step); return; }
+    if (STATE.view === "lyrics" && LYR_PICK.open) {
+        LYR_PICK.scroll = clamp(LYR_PICK.scroll - step * dp(46), 0, LYR_PICK.maxScroll);
+        window.Repaint();
+        return;
+    }
     if (STATE.view === "lyrics" && T.lyrics) {
         LYR_SCROLL.n -= step;
         LYR_SCROLL.until = performance.now() + LYR_BACK_MS;
@@ -931,13 +1141,18 @@ function on_mouse_rbtn_up(x, y, mask) {
     if (mask & 0x0004) return false;   // Shift: JSplitter's own menu
     if (STATE.mini) { miniMenu(x, y); return true; }
     if (STATE.view === "archive") { archiveMenu(x, y); return true; }
-    if (STATE.view === "lyrics") { lyricsTransMenu(x, y); return true; }   // the state chip's menu, with Edit lyrics
+    if (STATE.view === "lyrics") {
+        const a = LYR_PICK.open ? hits.at(x, y) : null;
+        if (a && a.id === "lyr-pick-field") { focusLyricsPickField(true); if (fieldMenu(LYR_PICK.F, x, y)) window.Repaint(); return true; }
+        lyricsTransMenu(x, y); return true;
+    }
     if (STATE.view === "signal") { signalPanelsMenu(x, y); return true; }   // what shows under the ring and along the bottom
     if (STATE.view === "online" && onlineMenu(x, y, hits.at(x, y))) return true;   // a song's: its NetEase playlists
     return false;
 }
 function on_mouse_lbtn_up(x, y) {
     if (STATE.mini) { miniClick(x, hits.at(x, y)); return; }
+    if (STATE.view === "lyrics" && LYR_PICK.F.drag) { fieldUp(LYR_PICK.F); return; }
     if (SIDE_DRAG) { sideEnd(x); return; }
     if (GRID.drag) { gridBarUp(); return; }
     if (AR.rulerDrag) { rulerUp(); return; }
@@ -959,24 +1174,42 @@ function on_mouse_lbtn_up(x, y) {
     else if (a.id === "queue") plman.ExecutePlaylistDefaultAction(a.data.pl, a.data.index);
     else if (a.id === "lyr-source") setLyricsSource(a.data);
     else if (a.id === "lyr-ne-auto") {
-        // the same switch as MENU › Lyrics source › AUTO: ask NetEase…; frame.js saves it and tells the others (not this
-        // panel: NotifyOthers skips the sender), so it is applied here as well
+        // the same switch as MENU › Lyrics source › AUTO: ask NetEase / QQ…; frame.js saves it and tells the others
         send("lyrics-netease-auto", true);
         STATE.lyricsNeteaseAuto = true;
         if (T.handle) { T.lyrics = null; npChanged(false, T.handle); }
         clock.wake(); window.Repaint();
     }
+    else if (a.id === "lyr-pick") openLyricsPicker();
+    else if (a.id === "lyr-pick-close") closeLyricsPicker();
+    else if (a.id === "lyr-pick-go") runLyricsPickSearch();
+    else if (a.id === "lyr-pick-src" && a.data !== LYR_PICK.src) { LYR_PICK.src = a.data; runLyricsPickSearch(); }
+    else if (a.id === "lyr-pick-item") applyPickedCandidate(LYR_PICK.items[a.data]);
     else if (a.id === "lyr-trans") lyricsTransMenu(a.x, a.y + a.h);
     else if (a.id === "lyric" && T.lyrics && T.lyrics.lines[a.data] && T.lyrics.lines[a.data].t != null && fb.IsPlaying) { LYR_SCROLL.n = 0; fb.PlaybackTime = T.lyrics.lines[a.data].t; }
     else if (a.id === "sig-lyric" && T.lyrics && T.lyrics.lines[a.data] && T.lyrics.lines[a.data].t != null && fb.IsPlaying) fb.PlaybackTime = T.lyrics.lines[a.data].t;   // (the Signal view's lyrics)
     else if (a.id === "trace" && fb.IsPlaying && fb.PlaybackLength > 0) fb.PlaybackTime = clamp((x - a.x) / a.w, 0, 1) * fb.PlaybackLength;
 }
-function on_char(code) { if (!styleChar(code)) searchChar(code); }
+function on_char(code) {
+    if (STATE.view === "lyrics" && LYR_PICK.open && LYR_PICK.focus) {
+        if (fieldChar(LYR_PICK.F, code)) { LYR_PICK.caret = true; window.Repaint(); }
+        return;
+    }
+    if (!styleChar(code)) searchChar(code);
+}
 // online lyrics (lib/lyrics.js) arrive as downloads
 function on_download_file_done(path, success) { if (lyricsDownloaded(path, success)) window.Repaint(); else if (!onlineDownloaded(path, success)) artistDownloaded(path, success); }
 function on_locations_added(task, handles) { libLocationsAdded(task, handles); }   // CUE sheets read for the archive (lib/library.js)
 function on_key_down(vk) {
     if (STATE.mini) { if (vk === 0x20) fb.PlayOrPause(); else if (vk === 0x1B) send("mini", false); else globalKey(vk); return; }   // Space, Esc
+    if (STATE.view === "lyrics" && LYR_PICK.open) {
+        if (vk === 0x1B) { closeLyricsPicker(); return; }
+        if (LYR_PICK.focus) {
+            if (vk === 0x0D) { runLyricsPickSearch(); return; }
+            if (fieldKey(LYR_PICK.F, vk)) { LYR_PICK.caret = true; window.Repaint(); return; }
+            return;
+        }
+    }
     if (styleKey(vk)) return;   // the text size being typed (style.js)
     if (searchKey(vk)) return;
     if (STATE.view === "archive" && archiveKey(vk)) return;
