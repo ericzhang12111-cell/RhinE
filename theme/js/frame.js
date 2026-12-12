@@ -278,8 +278,14 @@ function winCommand(cmd) {
     } catch (e) { console.log("audio-archive window: " + e); }
 }
 // the mini player over borderless over the normal window; the mini one in its corner (or where it was dragged; snap: the
-// corner again), at its shape's size in dp (MINI_SIZES, lib/bus.js)
-const miniWindow = () => `mini ${STATE.miniCorner} ${miniDims().join("x")}`;
+// corner again), at its shape's size in dp (MINI_SIZES, lib/bus.js) times its saved percentage
+const miniPercent = {};
+for (const [shape] of MINI_SHAPES) {
+    const saved = Number(getSetting("miniPercent-" + shape, 100));
+    miniPercent[shape] = Number.isFinite(saved) ? clamp(saved, 50, 150) : 100;
+}
+const miniTarget = () => miniDims().map(n => Math.round(n * miniPercent[STATE.miniShape] / 100));
+const miniWindow = () => `mini ${STATE.miniCorner} ${miniTarget().join("x")}`;
 function applyWindow(mini = STATE.mini, snap = false) {
     winCommand(mini ? miniWindow() + (snap ? " snap" : "") : STATE.borderless ? "borderless" : "window");
 }
@@ -305,9 +311,12 @@ function miniSettle() {
     broadcast();
     layout();
 }
-// the window at the size it was asked for: about the mini player's (at most its widest shape's width), or larger
-const MINI_MAX_W = Math.max(...Object.values(MINI_SIZES).map(s => s[0])) * 1.15;
-const miniSized = (mini, w) => mini ? w <= dp(MINI_MAX_W) : w > dp(MINI_MAX_W);
+// the window at the size it was asked for: the mini player's target size for its shape and percentage
+function miniSized(mini, w, h) {
+    const [mw, mh] = miniTarget();
+    const matches = Math.abs(w - dp(mw)) <= 2 && Math.abs(h - dp(mh)) <= 2;
+    return mini === matches;
+}
 // on: true / false, or none (a message without data comes as null) to switch
 function toggleBorderless(on) {
     STATE.borderless = on == null ? !STATE.borderless : !!on;
@@ -381,6 +390,15 @@ onMessage("window-drag", () => { if (!STATE.mini) return; if (winServing()) winC
 onMessage("window-minimize", () => winCommand("minimize"));
 // a new shape: the window is sized again (window.ps1 keeps a dragged one's edges nearest its corner where they were)
 onMessage("mini-shape", v => { STATE.miniShape = MINI_SIZES[v] ? v : "wide"; setSetting("miniShape", STATE.miniShape); broadcast(); if (STATE.mini) applyWindow(true); });
+onMessage("mini-resize", step => {
+    if (!STATE.mini || MINI_WANT != null || !Number.isFinite(step)) return;
+    const shape = STATE.miniShape;
+    const next = clamp(miniPercent[shape] + step * 5, 50, 150);
+    if (next === miniPercent[shape]) return;
+    miniPercent[shape] = next;
+    setSetting("miniPercent-" + shape, next);
+    applyWindow();
+});
 onMessage("mini-skin", v => { STATE.miniSkin = ["dark", "white", "auto"].includes(v) ? v : "dark"; setSetting("miniSkin", STATE.miniSkin); broadcast(); });
 onMessage("mini-show", v => { STATE.miniShow = v === "trk" ? "trk" : "lrc"; setSetting("miniShow", STATE.miniShow); broadcast(); });
 onMessage("scheme", setScheme);
@@ -461,7 +479,7 @@ function on_key_down(vk) {
 // ----------------------------------------------------------------------------------------------------- frame
 function on_size(w, h) {
     W = w; H = h;
-    if (ready && MINI_WANT != null && miniSized(MINI_WANT, w)) miniSettle();   // (lays out too)
+    if (ready && MINI_WANT != null && miniSized(MINI_WANT, w, h)) miniSettle();   // (lays out too)
     else if (ready) layout(); else findPanels();
 }
 
