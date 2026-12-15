@@ -396,7 +396,7 @@ I18N["fr"] = {
     "HONEY ENAMEL": "ÉMAIL MIEL", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "Émail vitrifié jaune miel sur acier, sérigraphie noire et crème, une tête de chien biscuit.",
     "CHARACTER PACKS": "PACKS DE PERSONNAGE", "CHARACTER PACK": "PACK DE PERSONNAGE", "WAFFLE": "GAUFRE", "Warm black and PVC white with honey yellow": "Noir chaud et blanc PVC, jaune miel", "WAFFLES": "GAUFRES", "OPERATOR CHECK-IN": "ENREGISTREMENT OPÉRATEUR", "BIOMETRIC LINK": "LIEN BIOMÉTRIQUE", "GEAR  ·  CLEAR SHELL": "ÉQUIPEMENT · VESTE TRANSPARENTE", "SUPPLY": "RAVITAILLEMENT", "RECEIVED": "REÇU", "SUGAR RESERVE": "RÉSERVE DE SUCRE", "SUPPLY DROP": "LARGAGE", "INBOUND": "EN APPROCHE", "ON DUTY": "EN SERVICE", "CHECK-IN": "ENREGISTREMENT", "FIELD OPERATOR": "OPÉRATRICE DE TERRAIN", "ARRIVAL": "ARRIVÉE", "INTAKE": "INGESTION", "CALIBRATE": "CALIBRAGE",
     // mini player controls & QQ / manual lyrics picker
-    "Minimize": "Réduire", "Close": "Fermer",
+    "Minimize": "Réduire", "Close": "Fermer", "Reset size ({0}%)": "Réinitialiser la taille ({0} %)",
     "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "AUTO : interroger NetEase / QQ si LRCLIB n’a rien",
     "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "NETEASE / QQ · DÉSACTIVÉ EN AUTO · CLIQUER POUR AUTORISER",
     "Search & choose lyrics…": "Rechercher et choisir des paroles…", "Reload lyrics": "Recharger les paroles", "Reset chosen lyrics": "Réinitialiser les paroles choisies",

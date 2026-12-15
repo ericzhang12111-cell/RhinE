@@ -394,7 +394,7 @@ I18N["ko"] = {
     "HONEY ENAMEL": "허니 법랑", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "강판 위 허니 옐로 법랑, 검은색과 크림색 실크 인쇄, 쿠키 강아지 얼굴.",
     "CHARACTER PACKS": "캐릭터 팩", "CHARACTER PACK": "캐릭터 팩", "WAFFLE": "와플", "Warm black and PVC white with honey yellow": "따뜻한 검정과 PVC 흰색, 꿀빛 노랑", "WAFFLES": "와플", "OPERATOR CHECK-IN": "오퍼레이터 체크인", "BIOMETRIC LINK": "생체 인증", "GEAR  ·  CLEAR SHELL": "장비 · 투명 재킷", "SUPPLY": "보급", "RECEIVED": "수령 완료", "SUGAR RESERVE": "당분 비축", "SUPPLY DROP": "보급 투하", "INBOUND": "투하 중", "ON DUTY": "근무 중", "CHECK-IN": "체크인", "FIELD OPERATOR": "현장 오퍼레이터", "ARRIVAL": "도착", "INTAKE": "섭취", "CALIBRATE": "보정",
     // mini player controls & QQ / manual lyrics picker
-    "Minimize": "최소화", "Close": "닫기",
+    "Minimize": "최소화", "Close": "닫기", "Reset size ({0}%)": "크기 초기화 ({0}%)",
     "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "자동: LRCLIB에 없으면 NetEase / QQ 검색",
     "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "NetEase / QQ · 자동에서 꺼짐 · 클릭하여 허용",
     "Search & choose lyrics…": "가사 검색 및 선택…", "Reload lyrics": "가사 다시 불러오기", "Reset chosen lyrics": "선택한 가사 초기화",

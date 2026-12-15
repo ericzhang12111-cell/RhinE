@@ -404,7 +404,7 @@ I18N["zh-TW"] = {
     "HONEY ENAMEL": "蜂蜜黃琺瑯", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "鋼板蜂蜜黃琺瑯，黑色與奶油色網版印刷，一枚餅乾狗頭。",
     "CHARACTER PACKS": "角色包", "CHARACTER PACK": "角色包", "WAFFLE": "蜜餅", "Warm black and PVC white with honey yellow": "暖黑與 PVC 白，配蜂蜜黃", "WAFFLES": "蜜餅", "OPERATOR CHECK-IN": "幹員簽到", "BIOMETRIC LINK": "生物識別", "GEAR  ·  CLEAR SHELL": "裝備 · 透明外套", "SUPPLY": "補給", "RECEIVED": "已簽收", "SUGAR RESERVE": "糖分儲備", "SUPPLY DROP": "補給投放", "INBOUND": "投放中", "ON DUTY": "執勤中", "CHECK-IN": "簽到", "FIELD OPERATOR": "外勤幹員", "ARRIVAL": "抵達", "INTAKE": "進食", "CALIBRATE": "校準",
     // mini player controls & QQ / manual lyrics picker
-    "Minimize": "最小化", "Close": "關閉",
+    "Minimize": "最小化", "Close": "關閉", "Reset size ({0}%)": "重設大小（{0}%）",
     "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "自動模式：LRCLIB 找不到時再查網易雲 / QQ",
     "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "網易雲 / QQ · 自動模式下未開啟 · 點擊允許",
     "Search & choose lyrics…": "手動搜尋與切換歌詞…", "Reload lyrics": "重新取得歌詞", "Reset chosen lyrics": "恢復自動匹配歌詞",

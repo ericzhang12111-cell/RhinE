@@ -395,7 +395,7 @@ I18N["ja"] = {
     "HONEY ENAMEL": "ハニーほうろう", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "鋼板にハニーイエローのほうろう、黒とクリームのシルク印刷、クッキーの犬の顔。",
     "CHARACTER PACKS": "キャラクターパック", "CHARACTER PACK": "キャラクターパック", "WAFFLE": "ワッフル", "Warm black and PVC white with honey yellow": "温かい黒と PVC の白、はちみつ色のイエロー", "WAFFLES": "ワッフル", "OPERATOR CHECK-IN": "オペレーター着任", "BIOMETRIC LINK": "生体認証", "GEAR  ·  CLEAR SHELL": "装備 · クリアシェル", "SUPPLY": "補給", "RECEIVED": "受領", "SUGAR RESERVE": "糖分残量", "SUPPLY DROP": "補給投下", "INBOUND": "投下中", "ON DUTY": "任務中", "CHECK-IN": "着任", "FIELD OPERATOR": "フィールドオペレーター", "ARRIVAL": "到着", "INTAKE": "摂取", "CALIBRATE": "調整",
     // mini player controls & QQ / manual lyrics picker
-    "Minimize": "最小化", "Close": "閉じる",
+    "Minimize": "最小化", "Close": "閉じる", "Reset size ({0}%)": "サイズをリセット ({0}%)",
     "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "自動：LRCLIB にないとき NetEase / QQ を探す",
     "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "NetEase / QQ · 自動で無効 · クリックして許可",
     "Search & choose lyrics…": "歌詞を検索して選択…", "Reload lyrics": "歌詞を再読み込み", "Reset chosen lyrics": "自動選択に戻す",

@@ -13,12 +13,12 @@ const STATE = { view: "playlists", preset: "album", reduce: false, boot: true, s
                 textScale: 1, arrayScale: 1, inspectScale: 1.3, wallpaper: null, halftone: "bottom", halftoneLevel: "mid",
                 emblem: "ring", tag: "plastic", tagShape: "tab", tagColours: "scheme", tagCustom: null, tagOpacity: 50, tagBody: "solid", tagFactory: null, font: "geist",
                 sides: null, modeSystem: false, borderless: false, roomMat: "cream", roomLight: {},
-                mini: false, miniCorner: "br", miniShow: "lrc", miniSkin: "dark", miniShape: "wide",   // the mini player (mini.js): on, its screen corner, LRC | TRK, colours, shape
+                mini: false, miniCorner: "br", miniShow: "lrc", miniSkin: "dark", miniShape: "wide", miniPercent: 100,   // the mini player (mini.js): on, its screen corner, LRC | TRK, colours, shape, size %
                 pack: null };   // the character pack in use (lib/pack.js), null for none
 
 // the mini player's shapes and their size in dp (mini.js draws them, frame.js and tools/window.ps1 size the window to
 // them), and its colours (MENU › Audio Archive › Mini player, and its own right-click menu)
-const MINI_SIZES = { wide: [840, 204], square: [405, 405] };
+const MINI_SIZES = { wide: [560, 136], square: [304, 304] };
 const MINI_SHAPES = [["wide", "Wide"], ["square", "Square"]];
 const MINI_SKINS = [["dark", "Black"], ["white", "White"], ["auto", "Follow light / dark"]];
 const miniDims = () => MINI_SIZES[STATE.miniShape] || MINI_SIZES.wide;

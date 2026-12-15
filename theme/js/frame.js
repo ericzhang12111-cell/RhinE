@@ -54,6 +54,13 @@ STATE.miniCorner = ["tl", "tr", "bl", "br"].includes(getSetting("miniCorner", "b
 STATE.miniShow = getSetting("miniShow", "lrc") === "trk" ? "trk" : "lrc";
 STATE.miniSkin = ["dark", "white", "auto"].includes(getSetting("miniSkin", "dark")) ? getSetting("miniSkin", "dark") : "dark";
 STATE.miniShape = MINI_SIZES[getSetting("miniShape", "wide")] ? getSetting("miniShape", "wide") : "wide";
+const MINI_PCT_MIN = 70, MINI_PCT_MAX = 200;
+const miniPercent = {};
+for (const [shape] of MINI_SHAPES) {
+    const saved = Number(getSetting("miniPercent-" + shape, 100));
+    miniPercent[shape] = Number.isFinite(saved) ? clamp(Math.round(saved), MINI_PCT_MIN, MINI_PCT_MAX) : 100;
+}
+STATE.miniPercent = miniPercent[STATE.miniShape];
 STATE.pack = pickPack(getSetting("pack", null));   // the character pack in use (lib/pack.js)
 REDUCE_MOTION = STATE.reduce;
 RELOAD_ON_LANG = false;   // see lib/bus.js
@@ -66,7 +73,7 @@ const broadcast = () => send("state", { view: STATE.view, preset: STATE.preset, 
                                    halftone: STATE.halftone, halftoneLevel: STATE.halftoneLevel, emblem: STATE.emblem, tag: STATE.tag,
                                    tagShape: STATE.tagShape, tagColours: STATE.tagColours, tagCustom: STATE.tagCustom, tagOpacity: STATE.tagOpacity, tagBody: STATE.tagBody, tagFactory: STATE.tagFactory, font: STATE.font,
                                    sides: STATE.sides, modeSystem: STATE.modeSystem, borderless: STATE.borderless, roomMat: STATE.roomMat, roomLight: STATE.roomLight,
-                                   mini: STATE.mini, miniCorner: STATE.miniCorner, miniShow: STATE.miniShow, miniSkin: STATE.miniSkin, miniShape: STATE.miniShape, pack: STATE.pack });
+                                   mini: STATE.mini, miniCorner: STATE.miniCorner, miniShow: STATE.miniShow, miniSkin: STATE.miniSkin, miniShape: STATE.miniShape, miniPercent: STATE.miniPercent, pack: STATE.pack });
 
 // One-off: settings written before this change kept three switches for the lyrics (lyricsOnline, lyricsNetease,
 // lyricsTranslate). They map onto lyricsSource and lyricsTrans, and lyricsNeteaseAuto keeps the permission the old
@@ -279,11 +286,6 @@ function winCommand(cmd) {
 }
 // the mini player over borderless over the normal window; the mini one in its corner (or where it was dragged; snap: the
 // corner again), at its shape's size in dp (MINI_SIZES, lib/bus.js) times its saved percentage
-const miniPercent = {};
-for (const [shape] of MINI_SHAPES) {
-    const saved = Number(getSetting("miniPercent-" + shape, 100));
-    miniPercent[shape] = Number.isFinite(saved) ? clamp(saved, 50, 150) : 100;
-}
 const miniTarget = () => miniDims().map(n => Math.round(n * miniPercent[STATE.miniShape] / 100));
 const miniWindow = () => `mini ${STATE.miniCorner} ${miniTarget().join("x")}`;
 function applyWindow(mini = STATE.mini, snap = false) {
@@ -311,11 +313,10 @@ function miniSettle() {
     broadcast();
     layout();
 }
-// the window at the size it was asked for: the mini player's target size for its shape and percentage
+// the window at the size it was asked for: about the mini player's target size for its shape and percentage, or larger
 function miniSized(mini, w, h) {
     const [mw, mh] = miniTarget();
-    const matches = Math.abs(w - dp(mw)) <= 2 && Math.abs(h - dp(mh)) <= 2;
-    return mini === matches;
+    return mini ? (w <= dp(mw * 1.15) && h <= dp(mh * 1.15)) : (w > dp(mw * 1.05) || h > dp(mh * 1.05));
 }
 // on: true / false, or none (a message without data comes as null) to switch
 function toggleBorderless(on) {
@@ -332,7 +333,11 @@ const UNLOAD_MARK = fb.ProfilePath + "audio-archive-cache\\frame-unload.txt";
 function rebuilt() {
     try { return utils.IsFile(UNLOAD_MARK) && Date.now() - +utils.ReadTextFile(UNLOAD_MARK, 65001) < 1500; } catch (e) { return false; }
 }
-function on_script_unload() { try { utils.WriteTextFile(UNLOAD_MARK, String(Date.now()), false); } catch (e) { /* no cache folder yet */ } }
+let miniResizeSaveTimer = 0;
+function on_script_unload() {
+    if (miniResizeSaveTimer) { window.ClearTimeout(miniResizeSaveTimer); miniResizeSaveTimer = 0; setSetting("miniPercent-" + STATE.miniShape, miniPercent[STATE.miniShape]); }
+    try { utils.WriteTextFile(UNLOAD_MARK, String(Date.now()), false); } catch (e) { /* no cache folder yet */ }
+}
 
 // presets are partial layout files (columns, groups, style script) imported into Columns UI, one per colour scheme and
 // mode: each also carries the scheme's light and dark colour sets with the mode in use (so an import never changes the
@@ -388,16 +393,27 @@ onMessage("mini-corner", c => { if (["tl", "tr", "bl", "br"].includes(c)) { STAT
 // (no helper yet: it is started, for the next drag)
 onMessage("window-drag", () => { if (!STATE.mini) return; if (winServing()) winCommand("drag"); else winCommand(miniWindow()); });
 onMessage("window-minimize", () => winCommand("minimize"));
-// a new shape: the window is sized again (window.ps1 keeps a dragged one's edges nearest its corner where they were)
-onMessage("mini-shape", v => { STATE.miniShape = MINI_SIZES[v] ? v : "wide"; setSetting("miniShape", STATE.miniShape); broadcast(); if (STATE.mini) applyWindow(true); });
-onMessage("mini-resize", step => {
-    if (!STATE.mini || MINI_WANT != null || !Number.isFinite(step)) return;
+function setMiniPercent(next, immediate = false) {
     const shape = STATE.miniShape;
-    const next = clamp(miniPercent[shape] + step * 5, 50, 150);
+    next = clamp(Math.round(next), MINI_PCT_MIN, MINI_PCT_MAX);
     if (next === miniPercent[shape]) return;
     miniPercent[shape] = next;
-    setSetting("miniPercent-" + shape, next);
-    applyWindow();
+    STATE.miniPercent = next;
+    broadcast();
+    window.ClearTimeout(miniResizeSaveTimer);
+    if (immediate) { miniResizeSaveTimer = 0; setSetting("miniPercent-" + shape, next); }
+    else miniResizeSaveTimer = window.SetTimeout(() => { miniResizeSaveTimer = 0; setSetting("miniPercent-" + shape, miniPercent[shape]); }, 300);
+    if (STATE.mini) applyWindow(true);
+}
+// a new shape: the window is sized again (window.ps1 keeps a dragged one's edges nearest its corner where they were)
+onMessage("mini-shape", v => { STATE.miniShape = MINI_SIZES[v] ? v : "wide"; STATE.miniPercent = miniPercent[STATE.miniShape]; setSetting("miniShape", STATE.miniShape); broadcast(); if (STATE.mini) applyWindow(true); });
+onMessage("mini-resize", step => {
+    if (!STATE.mini || MINI_WANT != null || !Number.isFinite(step)) return;
+    setMiniPercent(miniPercent[STATE.miniShape] + step * 5);
+});
+onMessage("mini-resize-reset", () => {
+    if (MINI_WANT != null) return;
+    setMiniPercent(100, true);
 });
 onMessage("mini-skin", v => { STATE.miniSkin = ["dark", "white", "auto"].includes(v) ? v : "dark"; setSetting("miniSkin", STATE.miniSkin); broadcast(); });
 onMessage("mini-show", v => { STATE.miniShow = v === "trk" ? "trk" : "lrc"; setSetting("miniShow", STATE.miniShow); broadcast(); });

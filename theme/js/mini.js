@@ -60,17 +60,13 @@ const MINI = { hover: null, level: [0, 0], drag: false, press: null, plateAcc: 0
 
 // design dp → px in this window (the window is made the shape's size; a rounding of its size scales the drawing with
 // it, and until a new shape's window is there the board is drawn in the old one, as large as fits)
-const MINI_BLUEPRINTS = { square: [304, 304], wide: [560, 136] };
-const miniK = () => {
-    const [mw, mh] = MINI_BLUEPRINTS[STATE.miniShape] || MINI_BLUEPRINTS.wide;
-    return Math.min(W / mw, H / mh) || 1;
-};
-const mu = v => Math.round(v * miniK());
+const miniK = () => { const [mw, mh] = miniDims(); return Math.min(W / dp(mw), H / dp(mh)) || 1; };
+const mu = v => Math.round(dp(v) * miniK());
 // a fixed-size label style (the mini window does not follow the text size)
 const mst = (size, colour, bg, weight = 600, track = .12) => ({ size: size * miniK(), weight, track, colour, bg, fixed: true });
 
 function drawMini(gr) {
-    const [mw, mh] = MINI_BLUEPRINTS[STATE.miniShape] || MINI_BLUEPRINTS.wide, sq = STATE.miniShape === "square", L = MINI_LAYOUTS[sq ? "square" : "wide"];
+    const [mw, mh] = miniDims(), sq = STATE.miniShape === "square", L = MINI_LAYOUTS[sq ? "square" : "wide"];
     const k = miniK(), w = mu(mw), h = mu(mh), ox = Math.round((W - w) / 2), oy = Math.round((H - h) / 2);
     const X = v => ox + mu(v), Y = v => oy + mu(v);
     MC = MC_SETS[packLook("mini", ["sweetpie"]) || miniSkin()];   // a character pack may bring its own colours
@@ -379,6 +375,8 @@ function miniMenu(x, y) {
     k.CheckMenuRadioItem(30, 32, 30 + Math.max(0, MINI_SKINS.findIndex(f => f[0] === STATE.miniSkin)));
     k.AppendTo(m, 0, tr("Colour"));
     m.AppendMenuItem(STATE.miniShow !== "trk" ? 0x8 : 0, 20, tr("Show lyrics"));
+    const pct = STATE.miniPercent || 100;
+    m.AppendMenuItem(pct === 100 ? 1 : 0, 50, tr("Reset size ({0}%)", pct) + "\tShift+Scroll");
     m.AppendMenuSeparator();
     m.AppendMenuItem(0, 1, tr("Back to the full window") + "\tM");
     m.AppendMenuItem(0, 2, tr("Minimize"));
@@ -386,6 +384,7 @@ function miniMenu(x, y) {
     const id = m.TrackPopupMenu(x, y);
     if (id >= 10 && id <= 13) send("mini-corner", MINI_CORNERS[id - 10][0]);
     else if (id === 20) send("mini-show", STATE.miniShow === "trk" ? "lrc" : "trk");
+    else if (id === 50) send("mini-resize-reset");
     else if (id >= 30 && id <= 32) send("mini-skin", MINI_SKINS[id - 30][0]);
     else if (id >= 40 && id <= 41) send("mini-shape", MINI_SHAPES[id - 40][0]);
     else if (id === 1) send("mini", false);

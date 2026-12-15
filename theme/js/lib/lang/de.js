@@ -396,7 +396,7 @@ I18N["de"] = {
     "HONEY ENAMEL": "HONIG-EMAIL", "Honey-yellow enamel on steel, screen-printed in black and cream, a cookie-dog head.": "Honiggelbes Emaille auf Stahl, Siebdruck in Schwarz und Creme, ein Keks-Hundekopf.",
     "CHARACTER PACKS": "CHARAKTERPAKETE", "CHARACTER PACK": "CHARAKTERPAKET", "WAFFLE": "WAFFEL", "Warm black and PVC white with honey yellow": "Warmes Schwarz und PVC-Weiß mit Honiggelb", "WAFFLES": "WAFFELN", "OPERATOR CHECK-IN": "OPERATOR-CHECK-IN", "BIOMETRIC LINK": "BIOMETRIE", "GEAR  ·  CLEAR SHELL": "AUSRÜSTUNG · KLARE JACKE", "SUPPLY": "VERSORGUNG", "RECEIVED": "ERHALTEN", "SUGAR RESERVE": "ZUCKERRESERVE", "SUPPLY DROP": "VERSORGUNGSABWURF", "INBOUND": "IM ANFLUG", "ON DUTY": "IM DIENST", "CHECK-IN": "CHECK-IN", "FIELD OPERATOR": "FELDOPERATOR", "ARRIVAL": "ANKUNFT", "INTAKE": "AUFNAHME", "CALIBRATE": "KALIBRIEREN",
     // mini player controls & QQ / manual lyrics picker
-    "Minimize": "Minimieren", "Close": "Schließen",
+    "Minimize": "Minimieren", "Close": "Schließen", "Reset size ({0}%)": "Größe zurücksetzen ({0} %)",
     "QQ": "QQ", "AUTO: ask NetEase / QQ when LRCLIB has none": "AUTO: NetEase / QQ fragen, wenn LRCLIB nichts hat",
     "NETEASE / QQ · OFF IN AUTO · CLICK TO ALLOW": "NETEASE / QQ · IN AUTO AUS · KLICKEN ZUM ERLAUBEN",
     "Search & choose lyrics…": "Songtext suchen & wählen…", "Reload lyrics": "Songtext neu laden", "Reset chosen lyrics": "Ausgewählten Songtext zurücksetzen",
