@@ -18,7 +18,7 @@ const STATE = { view: "playlists", preset: "album", reduce: false, boot: true, s
 
 // the mini player's shapes and their size in dp (mini.js draws them, frame.js and tools/window.ps1 size the window to
 // them), and its colours (MENU › Audio Archive › Mini player, and its own right-click menu)
-const MINI_SIZES = { wide: [560, 136], square: [304, 304] };
+const MINI_SIZES = { wide: [840, 204], square: [405, 405] };
 const MINI_SHAPES = [["wide", "Wide"], ["square", "Square"]];
 const MINI_SKINS = [["dark", "Black"], ["white", "White"], ["auto", "Follow light / dark"]];
 const miniDims = () => MINI_SIZES[STATE.miniShape] || MINI_SIZES.wide;
