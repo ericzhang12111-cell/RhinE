@@ -48,10 +48,12 @@ Ring.mode = getSetting("ringMode", "3d");
 // (lib/nowplaying.js reads the track; this view adds its lyrics and the signal trace)
 const lyrOff = Spring(0, 9);
 let lyrIdx = -1;            // the line last drawn in the middle
-// scrolling the lyrics: the wheel moves the middle `n` lines away from the sung one; five seconds after the last turn
-// it glides back. A click on a line plays from it.
-// Unsynced (plain) lyrics have no sung line: the wheel moves through them from the first and they stay where they are.
-const LYR_SCROLL = { n: 0, until: 0 };
+// scrolling the lyrics: the wheel or a drag moves the middle `n` lines away from the sung one; five seconds after the
+// last turn (or the release of a drag) it glides back. A click on a line plays from it.
+// A drag holds the lines under the pointer: `px` is how far they are between two lines yet (under half a pitch), the
+// drag in progress is `drag` ({ y0, y, t, v, moved, sung }).
+// Unsynced (plain) lyrics have no sung line: the wheel or a drag moves through them from the first and they stay there.
+const LYR_SCROLL = { n: 0, until: 0, px: 0, drag: null };
 const LYR_BACK_MS = 5000;
 const lyrSynced = () => !(T.lyrics && T.lyrics.synced === false);
 const sameHandle = h => !!(T.handle && h && T.handle.RawPath === h.RawPath && T.handle.SubSong === h.SubSong);
@@ -183,7 +185,7 @@ function editLyrics() {
 
 function npChanged(same, h, what) {
     if (what === "cover") { dirty.card = true; window.Repaint(); return; }
-    if (!h) { T.lyrics = null; closeLyricsPicker(); }
+    if (!h) { T.lyrics = null; lyrScrollReset(); closeLyricsPicker(); }
     else if (!same) {
         closeLyricsPicker();
         // AUTO (the default): manual per-track pick, then file (.lrc / tags), then online fallback LRCLIB -> NetEase -> QQ.
@@ -196,7 +198,7 @@ function npChanged(same, h, what) {
         LYR.src = "";   // a new track: no source has been asked yet (the notice names whichever one is, see drawLyricsView)
         const unsynced = () => !T.lyrics || T.lyrics.synced === false;
         if (!picked) {
-            const found = L => { if (sameHandle(h) && (fixed || unsynced())) { T.lyrics = L; lyrIdx = -1; LYR_SCROLL.n = 0; dirty.left = true; trLyrics(h); clock.wake(); window.Repaint(); } };
+            const found = L => { if (sameHandle(h) && (fixed || unsynced())) { T.lyrics = L; lyrIdx = -1; lyrScrollReset(); dirty.left = true; trLyrics(h); clock.wake(); window.Repaint(); } };
             const done = () => { if (sameHandle(h)) window.Repaint(); };
             const qq = () => qqLyrics(h, L => { if (sameHandle(h)) { LYR.state = ""; found(L); } }, done);
             const ne = () => neteaseLyrics(h, L => { if (sameHandle(h)) { LYR.state = ""; found(L); } }, () => { if (src === "auto") qq(); else done(); });
@@ -204,7 +206,7 @@ function npChanged(same, h, what) {
             else if (lyrNetease()) ne();
             else if (lyrQq()) qq();
         }
-        lyrIdx = -1; LYR_SCROLL.n = 0;
+        lyrIdx = -1; lyrScrollReset();
         waveLoad(h, () => { if (STATE.view === "signal") window.Repaint(); });
         clock.wake();
     }
@@ -274,7 +276,7 @@ const clock = Clock((dt, now) => {
     if (STATE.view === "signal") { ringUpdate(dt, playing); signalUpdate(dt, playing); window.Repaint(); return playing; }
     // lyrics: every frame while something moves, otherwise ten times a second while playing (line changes, read-outs)
     // or while a pop-up's dots cycle; the karaoke rule alone is repainted every frame
-    if (LYR_SCROLL.n && now > LYR_SCROLL.until && lyrSynced()) { LYR_SCROLL.n = 0; window.Repaint(); }
+    if (LYR_SCROLL.n && now > LYR_SCROLL.until && lyrSynced() && !LYR_SCROLL.drag) { LYR_SCROLL.n = 0; window.Repaint(); }
     let anim = stepSpring(lyrOff, dt);
     if (stepSpring(heroClear, dt)) { anim = true; dirty.card = true; }
     if (T.title && !scrambleDone(T.title)) { anim = true; dirty.card = true; }
@@ -530,7 +532,7 @@ function applyPickedCandidate(cand) {
         const S = trSettings();
         const L = loadPickedLyrics(h, S.community && S.target.startsWith("zh"));
         if (L) {
-            T.lyrics = L; lyrIdx = -1; LYR_SCROLL.n = 0; dirty.left = true;
+            T.lyrics = L; lyrIdx = -1; lyrScrollReset(); dirty.left = true;
             LYR.state = ""; trLyrics(h); clock.wake();
         }
         closeLyricsPicker();
@@ -663,6 +665,13 @@ function drawLyricsFrame(gr, g) {
     for (let k = 0; k < n; k++) {
         const y = Math.round(ry0 + k * step);
         gr.FillSolidRect(rx, y, dp(14), Math.max(HAIR, dp(1.5)), k === curK ? C.accent : k < curK ? C["fg-soft"] : C["line-dim"]);
+    }
+    // scrolled by hand (the wheel, a drag): a mark beside the rail stands at the line in the middle, so where one has
+    // scrolled to stays in sight; the orange tick is still the sung line
+    if (LYR_SCROLL.n || LYR_SCROLL.px) {
+        const view = Math.min(lines.length - 1, Math.max(0, cur + LYR_SCROLL.n));
+        const vk = Math.min(n - 1, Math.floor(view * n / lines.length)), th = Math.max(HAIR, dp(1.5));
+        bullet(gr, rx - dp(9), Math.round(ry0 + vk * step - (dp(5) - th) / 2), dp(5), C.fg);
     }
 }
 
@@ -917,14 +926,16 @@ function drawFit(gr, fit, colour, x, cy, w) {
 function drawLyrics(gr, g) {
     const L = T.lyrics.lines, el = fb.IsPlaying ? fb.PlaybackTime : 0, pitch = dp(58), synced = lyrSynced();
     const sung = Math.max(0, lyricIndex(L, el));
+    // while the lines are held, the middle line stays the one under the pointer when the song moves on
+    if (LYR_SCROLL.drag && LYR_SCROLL.drag.moved && LYR_SCROLL.drag.sung !== sung) { LYR_SCROLL.n -= sung - LYR_SCROLL.drag.sung; LYR_SCROLL.drag.sung = sung; }
     LYR_SCROLL.n = clamp(LYR_SCROLL.n, -sung, L.length - 1 - sung);
-    // unsynced lyrics: the middle line is just where the wheel left them (no sung line, karaoke rule or time stamp)
+    // unsynced lyrics: the middle line is just where the wheel or the drag left them (no sung line, karaoke rule, time)
     const i = sung + LYR_SCROLL.n, scrolled = synced && LYR_SCROLL.n !== 0;
     if (i !== lyrIdx) {
-        if (lyrIdx >= 0 && !REDUCE_MOTION && Math.abs(i - lyrIdx) <= 6) { lyrOff.x += pitch * (i - lyrIdx); clock.wake(); }
+        if (!LYR_SCROLL.drag && lyrIdx >= 0 && !REDUCE_MOTION && Math.abs(i - lyrIdx) <= 6) { lyrOff.x += pitch * (i - lyrIdx); clock.wake(); }
         lyrIdx = i;
     }
-    const o = lyrOff.x, cx = g.cx, cy = g.cy, cur = L[i], hasTr = !!(cur && cur.a && cur.b), left = cx - g.cw / 2;
+    const o = lyrOff.x + LYR_SCROLL.px, cx = g.cx, cy = g.cy, cur = L[i], hasTr = !!(cur && cur.a && cur.b), left = cx - g.cw / 2;
     // under the current line: its romanization (as written, lib/roman.js), then its translation (in capitals)
     const hasRo = !!(STATE.lyricsRoma && cur && cur.a && cur.r), subs = hasRo + hasTr;
     // the current line on two lines pushes the ones after it down
@@ -934,7 +945,9 @@ function drawLyrics(gr, g) {
     // come near the edges fade out there, and a row can be hit only where it shows
     const top = dp(76), bot = H - dp(70);
     gr.PushClip(g.x0 + HAIR, top, g.x1 - g.x0 - HAIR, bot - top);
-    for (let k = -4; k <= 5; k++) {
+    // (the block is ten lines; held or gliding between two of them, the ones sliding in at an edge are drawn too)
+    const ext = Math.min(8, Math.ceil(Math.abs(o) / pitch));
+    for (let k = -4 - (o > 0 ? ext : 0); k <= 5 + (o < 0 ? ext : 0); k++) {
         const line = L[i + k];
         if (!line) continue;
         const off = k * pitch + (k > 0 ? dp(8 + 26 * subs) + extra : 0), y = cy + off + o, a = line.a || line.b;
@@ -1046,6 +1059,68 @@ function drawAlert(gr, g, a) {
     alertShown = !REDUCE_MOTION;
 }
 
+// ------------------------------------------------------------------------------------------------ lyrics by hand
+// Scrolling the lyrics: the wheel (on_mouse_wheel) and a drag that holds the lines under the pointer, as on a touch
+// screen. A drag adds pixels to `px` and, past half a line, the next line becomes the middle one (`n`), so the block
+// stays under the pointer; the first and the last line hold. Let go and it settles on the nearest line, gliding a line
+// or two on when the pointer was still moving; five seconds later it goes back to the sung line (synced lyrics).
+function lyrScrollReset() { LYR_SCROLL.n = 0; LYR_SCROLL.px = 0; LYR_SCROLL.drag = null; lyrOff.x = lyrOff.v = 0; }
+function lyrScrollFit(len, sung) {
+    const S = LYR_SCROLL, pitch = dp(58), lo = -sung, hi = len - 1 - sung;
+    while (S.px > pitch / 2) { S.px -= pitch; S.n -= 1; }
+    while (S.px < -pitch / 2) { S.px += pitch; S.n += 1; }
+    S.n = clamp(S.n, lo, hi);
+    if (S.n === lo && S.px > 0) S.px = 0;
+    if (S.n === hi && S.px < 0) S.px = 0;
+}
+const lyrSung = L => Math.max(0, lyricIndex(L, fb.IsPlaying ? fb.PlaybackTime : 0));
+function lyrDragStart(y) { LYR_SCROLL.drag = { y0: y, y, t: performance.now(), v: 0, moved: false, sung: 0 }; }
+// true while the drag lives; a press that has not moved yet only waits for the click on the line it began on
+function lyrDragMove(y) {
+    const d = LYR_SCROLL.drag, L = T.lyrics && T.lyrics.lines;
+    if (!d) return false;
+    if (!L) { LYR_SCROLL.drag = null; LYR_SCROLL.px = 0; return false; }
+    if (!d.moved) {
+        if (Math.abs(y - d.y0) < dp(4)) return true;
+        // a slide in progress (a line just changed) is taken into the drag, so the lines stay where they show
+        d.moved = true; hover = null;
+        LYR_SCROLL.px += lyrOff.x; lyrOff.x = lyrOff.v = 0;
+        d.y = d.y0; d.t = performance.now();
+    }
+    const now = performance.now(), dt = Math.max(1, now - d.t), dy = y - d.y, sung = lyrSung(L);
+    d.v = d.v * .6 + (dy / dt) * .4;   // px per ms, smoothed
+    d.y = y; d.t = now; d.sung = sung;
+    LYR_SCROLL.px += dy;
+    lyrScrollFit(L.length, sung);
+    LYR_SCROLL.until = now + LYR_BACK_MS;
+    clock.wake(); window.Repaint();
+    return true;
+}
+// button up: true when the press was a drag (so it is not a click on a line); a press that never moved leaves the click
+function lyrDragEnd() {
+    const d = LYR_SCROLL.drag;
+    if (!d) return false;
+    LYR_SCROLL.drag = null;
+    if (!d.moved) { LYR_SCROLL.px = 0; return false; }
+    const now = performance.now(), pitch = dp(58), L = T.lyrics && T.lyrics.lines;
+    LYR_SCROLL.until = now + LYR_BACK_MS;
+    let f = 0;
+    if (L) {
+        // a flick carries on: one line on from 9 lines/s of pointer speed, two from 20, none once the pointer stopped
+        const lps = d.v * 1000 / pitch;
+        f = REDUCE_MOTION || now - d.t > 90 ? 0 : lps >= 20 ? 2 : lps >= 9 ? 1 : lps <= -20 ? -2 : lps <= -9 ? -1 : 0;
+        const sung = lyrSung(L), from = LYR_SCROLL.n;
+        LYR_SCROLL.n = clamp(from - f, -sung, L.length - 1 - sung);
+        f = from - LYR_SCROLL.n;   // the lines actually moved (the ends hold)
+        lyrIdx = sung + LYR_SCROLL.n;   // the middle is already there: the slide below is not a line change
+    }
+    // the block glides on by those lines and settles the rest of the pixel offset: the spring takes lyrOff.x to 0
+    lyrOff.x = REDUCE_MOTION || !L ? 0 : LYR_SCROLL.px - f * pitch; lyrOff.v = 0;
+    LYR_SCROLL.px = 0;
+    clock.wake(); window.Repaint();
+    return true;
+}
+
 // ------------------------------------------------------------------------------------------------------- mouse
 function on_mouse_lbtn_down(x, y, mask) {
     if (STATE.mini) { miniDown(x, y); return; }
@@ -1059,6 +1134,8 @@ function on_mouse_lbtn_down(x, y, mask) {
         return;
     }
     if (LYR_PICK.focus && (!a || a.id !== "lyr-pick-field")) { focusLyricsPickField(false); window.Repaint(); }
+    // the lyrics held: a drag scrolls them (a press that does not move is still the click on the line, in lbtn_up)
+    if (STATE.view === "lyrics" && a && a.id === "lyric" && T.lyrics) { lyrDragStart(y); return; }
     // a press on a control: no double-click on a case can follow from an earlier click (archiveDoubleClick)
     if (a && STATE.view === "archive") AR.lastClick = null;
     if (STATE.view === "style") styleDown(x, a, mask, y);
@@ -1075,6 +1152,10 @@ function on_mouse_move(x, y, mask) {
         return;
     }
     // (a drag whose button went up outside the panel ends at the next move)
+    if (LYR_SCROLL.drag) {
+        if (mask & 0x0001) { lyrDragMove(y); window.SetCursor(32645); } else lyrDragEnd();
+        return;
+    }
     if (GRID.drag) { if (mask & 0x0001) gridBarMove(y); else gridBarUp(); return; }
     if (AR.rulerDrag) { if (mask & 0x0001) rulerMove(x); else rulerUp(); return; }
     if (AF.drag) { if (mask & 0x0001) artBarMove(y); else artBarUp(); return; }
@@ -1096,6 +1177,7 @@ function on_mouse_move(x, y, mask) {
     if (fh !== NP_FAV.hover) { NP_FAV.hover = fh; dirty.card = true; window.Repaint(); }
 }
 function on_mouse_leave() {
+    if (LYR_SCROLL.drag) lyrDragEnd();
     if (NP_RATE.hover || NP_FAV.hover) { NP_RATE.hover = 0; NP_FAV.hover = false; dirty.card = true; }
     if (STATE.view === "archive") archiveMouseLeave();
     if (STATE.view === "style") styleMouseMove(null);
@@ -1153,6 +1235,7 @@ function on_mouse_rbtn_up(x, y, mask) {
 function on_mouse_lbtn_up(x, y) {
     if (STATE.mini) { miniClick(x, hits.at(x, y)); return; }
     if (STATE.view === "lyrics" && LYR_PICK.F.drag) { fieldUp(LYR_PICK.F); return; }
+    if (LYR_SCROLL.drag && lyrDragEnd()) return;   // a drag over the lines, not a click on one
     if (SIDE_DRAG) { sideEnd(x); return; }
     if (GRID.drag) { gridBarUp(); return; }
     if (AR.rulerDrag) { rulerUp(); return; }
