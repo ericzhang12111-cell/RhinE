@@ -199,26 +199,38 @@ module.exports = function qqMusic({ DATA, dpapi, known }) {
     // A VIP account: through the account, 320 kbit/s, else 128 (lossless is for SVIP: a setting later). Any other: a
     // free song's 128 kbit/s address as anyone gets it (the account adds nothing to it), the account asked only when
     // that has none.
-    const streams = new Map()
-    async function stream(mid) {
-        let s = streams.get(mid)
-        if (!s || Date.now() > s.until) {
+    const streams = new Map(), streamInFlight = new Map()
+    async function stream(mid, force = false) {
+        if (force) streams.delete(mid)
+        else {
+            const s = streams.get(mid)
+            if (s && Date.now() < s.until) return s
+        }
+        const pending = streamInFlight.get(mid)
+        if (pending && (!force || pending.forced)) return pending.promise
+        const promise = (async () => {
             const media = (known.get('qq:' + mid) || {}).media || ''
             const tries = qs.user && qs.user.vip ? [['320', false], ['128', false], ['128', true]] : [['128', true], ['128', false]]
-            let got = null
+            let got = null, hadErr = false
             for (const [quality, anon] of tries) {
                 if (!anon && !qs.token) continue
                 try {
                     const d = await ask('/getMusicPlay', { songmid: mid, mediaId: media, quality }, anon)
                     got = ((d.data || {}).playUrl || {})[mid] || {}
-                } catch (e) { got = { error: String(e.message || e) } }
+                    hadErr = false
+                } catch (e) { got = { error: String(e.message || e) }; hadErr = true }
                 if (got.url) break
             }
-            s = { url: got && got.url || '', code: got && got.restriction ? got.restriction.key : got && got.error, until: Date.now() + (got && got.url ? 15 * 60 * 1000 : 30 * 1000) }
-            streams.set(mid, s)
-            if (streams.size > 500) streams.delete(streams.keys().next().value)
-        }
-        return s
+            const url = got && got.url || ''
+            const s = { url, code: got && got.restriction ? got.restriction.key : got && got.error, until: Date.now() + (url ? 15 * 60 * 1000 : hadErr ? 0 : 5 * 1000) }
+            if (url || !hadErr) {
+                streams.set(mid, s)
+                if (streams.size > 500) streams.delete(streams.keys().next().value)
+            }
+            return s
+        })().finally(() => { if (streamInFlight.get(mid) && streamInFlight.get(mid).promise === promise) streamInFlight.delete(mid) })
+        streamInFlight.set(mid, { promise, forced: force })
+        return promise
     }
     // the song's tag: what a list showed of it, else its details asked for
     async function meta(mid) {

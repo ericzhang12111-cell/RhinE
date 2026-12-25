@@ -31,14 +31,27 @@
 // The session (the account's cookie) is kept in <data>/netease.session, encrypted for this Windows user (DPAPI).
 // Never used: the library's `unblock` (other sites' copies of a song) and `realIP` (a made-up mainland address).
 const http = require('http')
+const https = require('https')
 const path = require('path')
 const fs = require('fs')
 const { execFileSync } = require('child_process')
 
+// Stray upstream socket resets or rejected background promises must not kill the bridge process.
+process.on('uncaughtException', e => console.log('bridge uncaughtException:', e && e.stack || e))
+process.on('unhandledRejection', e => console.log('bridge unhandledRejection:', e && e.stack || e))
+
+const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 16 })
+const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 16 })
+
 const arg = name => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : null }
 const DATA = arg('data'), KEY = arg('key'), PORT = +(arg('port') || 38517)
-if (!DATA || !KEY) { console.error('usage: node bridge.js --data <dir> --key <key> [--port n]'); process.exit(2) }
+const cacheMbRaw = arg('cache-mb')
+const CACHE_MB = cacheMbRaw == null ? 1024 : Math.max(0, Number(cacheMbRaw) || 0)
+const CACHE_MAX_BYTES = Math.round(CACHE_MB * 1024 * 1024)
+if (!DATA || !KEY) { console.error('usage: node bridge.js --data <dir> --key <key> [--port n] [--cache-mb n]'); process.exit(2) }
 fs.mkdirSync(path.join(DATA, 'tmp'), { recursive: true })
+const CACHE = path.join(DATA, 'cache')
+if (CACHE_MAX_BYTES > 0) fs.mkdirSync(CACHE, { recursive: true })
 // the library keeps its own state (anonymous token, keys) in the temp folder: ours
 process.env.TMP = process.env.TEMP = path.join(DATA, 'tmp')
 const api = require('@neteasecloudmusicapienhanced/api')
@@ -173,12 +186,28 @@ const call = async (fn, q = {}) => {
 // as before.
 const THROTTLE_CODES = new Set([405, 429, -460, -462])
 const throttled = e => !!(e && e.body && (THROTTLE_CODES.has(Number(e.body.code)) || /频繁|frequent|拥挤|cheating/i.test(String(e.body.message || e.body.msg || ''))))
+const TRANSIENT_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE', 'ECONNREFUSED'])
+const transientErr = e => {
+    if (!e) return false
+    if (throttled(e)) return true
+    const code = String(e.code || (e.cause && e.cause.code) || '')
+    if (TRANSIENT_CODES.has(code)) return true
+    if (Number(e.status) >= 500 || (e.body && Number(e.body.code) >= 500)) return true
+    return /timeout|socket hang up|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|ECONNREFUSED/i.test(String(e.message || e))
+}
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 const RETRY_WAITS = [5000, 15000, 45000]
+const STREAM_RETRY_WAITS = [800, 2000]
 const callRetry = async (fn, q = {}) => {
     for (let i = 0; ; i++) {
         try { return await call(fn, q) }
         catch (e) { if (i >= RETRY_WAITS.length || !throttled(e)) throw e; console.log(`${fn}: throttled (${e.body.code}), again in ${RETRY_WAITS[i] / 1000} s`); await sleep(RETRY_WAITS[i]) }
+    }
+}
+const callStream = async (fn, q = {}) => {
+    for (let i = 0; ; i++) {
+        try { return await call(fn, q) }
+        catch (e) { if (i >= STREAM_RETRY_WAITS.length || !transientErr(e)) throw e; console.log(`${fn}: transient error (${e && e.body && e.body.code || e && e.code || e && e.message}), retry in ${STREAM_RETRY_WAITS[i]} ms`); await sleep(STREAM_RETRY_WAITS[i]) }
     }
 }
 
@@ -388,30 +417,144 @@ routes['/ne/url/:id'] = async (q, id) => {
     return { id: String(d.id), ok: !!d.url, code: d.code, level: d.level, type: d.type, br: d.br, size: d.size, ms: d.time, trial: d.freeTrialInfo || null, fee: d.fee, expires: d.expi }
 }
 
+// ---- local disk audio cache (<data>/cache/) with LRU eviction ----
+const cacheTouched = new Map()   // file -> last utimesSync ms
+const cacheWriting = new Set()   // song cache name currently being written
+function listCacheFiles() {
+    if (!fs.existsSync(CACHE)) return []
+    const out = []
+    for (const f of fs.readdirSync(CACHE)) {
+        if (f.endsWith('.part') || !(f.endsWith('.mp3') || f.endsWith('.flac'))) continue
+        const p = path.join(CACHE, f)
+        try {
+            const st = fs.statSync(p)
+            if (st.isFile() && st.size > 0) out.push({ path: p, size: st.size, mtimeMs: st.mtimeMs })
+        } catch (e) { /* removed concurrently */ }
+    }
+    return out
+}
+function pruneCache() {
+    if (CACHE_MAX_BYTES <= 0) return
+    try {
+        const files = listCacheFiles()
+        let total = files.reduce((a, b) => a + b.size, 0)
+        if (total <= CACHE_MAX_BYTES) return
+        const target = Math.floor(CACHE_MAX_BYTES * 0.9)
+        files.sort((a, b) => a.mtimeMs - b.mtimeMs)
+        for (const f of files) {
+            if (total <= target) break
+            try { fs.unlinkSync(f.path); total -= f.size; cacheTouched.delete(f.path) } catch (e) { /* ignore */ }
+        }
+    } catch (e) { console.log('cache prune:', e && e.message || e) }
+}
+function getCachedFile(name) {
+    if (CACHE_MAX_BYTES <= 0) return null
+    for (const kind of ['flac', 'mp3']) {
+        const p = path.join(CACHE, `${name}.${kind}`)
+        try {
+            const st = fs.statSync(p)
+            if (st.isFile() && st.size > 0) {
+                const now = Date.now()
+                if (now - (cacheTouched.get(p) || 0) > 60000) {
+                    cacheTouched.set(p, now)
+                    try { const t = new Date(now); fs.utimesSync(p, t, t) } catch (e) { /* ignore */ }
+                }
+                return { path: p, size: st.size, kind }
+            }
+        } catch (e) { /* not cached */ }
+    }
+    return null
+}
+function cacheStats() {
+    const files = listCacheFiles()
+    return { enabled: CACHE_MAX_BYTES > 0, count: files.length, bytes: files.reduce((a, b) => a + b.size, 0), maxBytes: CACHE_MAX_BYTES }
+}
+function clearCache() {
+    let removed = 0, bytes = 0
+    if (fs.existsSync(CACHE)) {
+        for (const f of fs.readdirSync(CACHE)) {
+            const p = path.join(CACHE, f)
+            try {
+                const st = fs.statSync(p)
+                if (st.isFile()) { fs.unlinkSync(p); removed++; bytes += st.size; cacheTouched.delete(p) }
+            } catch (e) { /* ignore */ }
+        }
+    }
+    return { ok: true, removed, bytes }
+}
+// Clean leftover *.part files and enforce cache limit on startup.
+if (fs.existsSync(CACHE)) {
+    try {
+        for (const f of fs.readdirSync(CACHE)) if (f.endsWith('.part')) try { fs.unlinkSync(path.join(CACHE, f)) } catch (e) { /* ignore */ }
+    } catch (e) { /* ignore */ }
+    pruneCache()
+}
+
 // ---- the stream ----
 // The best the reader allowed (setting later) that the account may play here. foobar2000 opens a stream several times
 // (its start, its end for the tags, back), so an address is kept while it lasts (expi seconds, less a margin), and
 // asked for once.
-// Hi-Res first (24-bit, up to 192 kHz, for the accounts that have it; NetEase answers with the best it has up to the
-// level asked), lossless when that gives no address; the level that worked is kept for the song, so an address asked
-// for again later is for the same file (foobar2000 keeps the size of its first open).
-const streams = new Map(), levels = new Map()
-async function stream(id) {
-    let s = streams.get(id)
-    if (!s || Date.now() > s.until) {
-        const ask = async level => ((await call('song_url_v1', { id, level })).data || [])[0] || {}
-        let level = levels.get(id) || 'hires', d = await ask(level)
-        if (!d.url && level === 'hires') { level = 'lossless'; d = await ask(level) }
-        if (d.url) { levels.set(id, level); if (levels.size > 5000) levels.delete(levels.keys().next().value) }
-        s = { url: d.url, code: d.code, level: d.level, until: Date.now() + (d.url ? Math.min(15 * 60, (d.expi || 1200) - 120) * 1000 : 30 * 1000) }
-        streams.set(id, s)
-        if (streams.size > 500) streams.delete(streams.keys().next().value)
+// Quality ladder: hires -> lossless -> exhigh -> standard. The level that worked is kept for the song so an address
+// asked for again later is for the same file (foobar2000 keeps the size of its first open).
+const NE_LEVELS = ['hires', 'lossless', 'exhigh', 'standard']
+const streams = new Map(), levels = new Map(), streamInFlight = new Map(), probeInFlight = new Map()
+async function stream(id, force = false) {
+    if (force) streams.delete(id)
+    else {
+        const s = streams.get(id)
+        if (s && Date.now() < s.until) return s
     }
-    return s
+    const pending = streamInFlight.get(id)
+    if (pending && (!force || pending.forced)) return pending.promise
+    const promise = (async () => {
+        const first = levels.get(id)
+        const order = first ? [first, ...NE_LEVELS.filter(l => l !== first)] : NE_LEVELS
+        let d = {}, chosen = first || NE_LEVELS[0], hadErr = false
+        for (const level of order) {
+            try {
+                const res = await callStream('song_url_v1', { id, level })
+                d = (res && res.data || [])[0] || {}
+                hadErr = false
+                if (d.url) { chosen = level; break }
+            } catch (e) {
+                hadErr = true
+                d = { code: e && e.body && e.body.code || e && e.code || 'err' }
+            }
+        }
+        if (d.url) {
+            levels.set(id, chosen)
+            if (levels.size > 5000) levels.delete(levels.keys().next().value)
+        }
+        const ttl = d.url ? Math.min(15 * 60, Math.max(60, (d.expi || 1200) - 120)) * 1000 : (hadErr ? 0 : 5000)
+        const s = { url: d.url || '', code: d.code, level: d.level || (d.url ? chosen : undefined), until: Date.now() + ttl }
+        if (d.url || !hadErr) {
+            streams.set(id, s)
+            if (streams.size > 500) streams.delete(streams.keys().next().value)
+        }
+        return s
+    })().finally(() => { if (streamInFlight.get(id) && streamInFlight.get(id).promise === promise) streamInFlight.delete(id) })
+    streamInFlight.set(id, { promise, forced: force })
+    return promise
 }
-const fetchRange = (url, range) => new Promise((ok, fail) => {
-    const req = (url.startsWith('https') ? require('https') : http).get(url, { headers: range ? { Range: range } : {} }, ok)
-    req.on('error', fail)
+const getStream = (src, id, force = false) => src === 'qq' ? qq.stream(id, force) : stream(id, force)
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308])
+const fetchRange = (url, range, hops = 3) => new Promise((ok, fail) => {
+    const isHttps = url.startsWith('https')
+    const client = isHttps ? https : http
+    const headers = range ? { Range: range } : {}
+    let settled = false
+    const done = (fn, v) => { if (!settled) { settled = true; fn(v) } }
+    const req = client.get(url, { agent: isHttps ? httpsAgent : httpAgent, headers }, res => {
+        if (REDIRECT_STATUS.has(res.statusCode) && res.headers.location && hops > 0) {
+            res.resume()
+            let next
+            try { next = new URL(res.headers.location, url).href } catch (e) { done(fail, e); return }
+            fetchRange(next, range, hops - 1).then(v => done(ok, v), e => done(fail, e))
+            return
+        }
+        done(ok, res)
+    })
+    req.on('error', e => done(fail, e))
     req.setTimeout(15000, () => req.destroy(new Error('timeout')))
 })
 const fetchAll = async url => {
@@ -578,32 +721,119 @@ async function flacHead(name, s, getMeta) {
     return f
 }
 
-// /ne/play/<id>, /qq/play/<mid>: an MP3 is relayed with the ID3 tag before all of it; a FLAC with its metadata
-// rebuilt (flacHead; as it is, should that fail), its frames following from where the original's start (metaEnd). The
-// byte ranges asked for are moved by the difference (servedRange), so seeking works, and a HEAD gets the same length.
-// Anything else is sent on to the service's address. Every kind has its cover saved for the theme. What a stream is
-// comes from its first bytes: the services' own types and names are not to be trusted (NetEase has sent FLACs as
-// audio/mpeg, which foobar2000 then opens with its MP3 decoder; QQ Music may call an MP3
+routes['/cache/stats'] = async () => cacheStats()
+routes['/cache/clear'] = async () => clearCache()
+
+// Coalesced stream probe (bytes=0-3) with one URL refresh & retry on transient failures or 403/5xx.
+async function probeStream(src, id, s) {
+    const key = `${src}:${id}`
+    if (probeInFlight.has(key)) return probeInFlight.get(key)
+    const p = (async () => {
+        let cur = s, lastErr = ''
+        for (let attempt = 0; attempt < 2; attempt++) {
+            if (attempt > 0) {
+                await sleep(250)
+                cur = await getStream(src, id, true)
+                if (!cur || !cur.url) return { ok: false, status: 404, error: `no stream (${cur && cur.code || '?'})`, s: cur }
+            }
+            let r
+            try { r = await fetchRange(cur.url, 'bytes=0-3') }
+            catch (e) { lastErr = String(e && e.message || e); continue }
+            if (r.statusCode !== 206 && r.statusCode !== 200) {
+                r.resume()
+                lastErr = `stream refused (${r.statusCode})`
+                cur.until = 0
+                if (attempt === 0) continue
+                return { ok: false, status: 502, error: lastErr, s: cur }
+            }
+            const head = await new Promise(ok => {   // (its first 4 bytes only, should the server send all of it)
+                const c = []
+                let doneFlag = false
+                const finish = () => { if (!doneFlag) { doneFlag = true; r.destroy(); ok(Buffer.concat(c)) } }
+                r.on('data', b => { c.push(b); if (Buffer.concat(c).length >= 4) finish() })
+                r.on('end', finish); r.on('error', finish)
+            })
+            const total = /\/(\d+)$/.exec(r.headers['content-range'] || '')
+            cur.size = total ? +total[1] : r.statusCode === 200 ? +(r.headers['content-length'] || 0) : 0
+            cur.kind = head.subarray(0, 4).toString('latin1') === 'fLaC' ? 'flac'
+                : head.subarray(0, 3).toString('latin1') === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0) ? 'mp3' : ''
+            return { ok: true, s: cur }
+        }
+        return { ok: false, status: 502, error: lastErr || 'probe failed', s: cur }
+    })().finally(() => { if (probeInFlight.get(key) === p) probeInFlight.delete(key) })
+    probeInFlight.set(key, p)
+    return p
+}
+
+// Open upstream Range BEFORE sending HTTP headers to foobar2000; refresh stream URL once on failure/403/5xx.
+async function openUpstreamRange(src, id, s, from, to) {
+    let cur = s, lastErr = ''
+    for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) {
+            await sleep(250)
+            const fresh = await getStream(src, id, true)
+            if (!fresh || !fresh.url) return { ok: false, error: `no stream (${fresh && fresh.code || '?'})` }
+            cur = fresh
+            if (s.size && !cur.size) cur.size = s.size
+            if (s.kind && !cur.kind) cur.kind = s.kind
+        }
+        let up
+        try { up = await fetchRange(cur.url, `bytes=${from}-${to}`) }
+        catch (e) { cur.until = 0; lastErr = String(e && e.message || e); continue }
+        const startMatch = /^bytes (\d+)-/.exec(up.headers['content-range'] || '')
+        const ok206 = up.statusCode === 206 && (!startMatch || +startMatch[1] === from)
+        const ok200 = up.statusCode === 200 && from === 0 && to === s.size - 1
+        if (ok206 || ok200) return { ok: true, up, s: cur }
+        up.resume()
+        cur.until = 0
+        lastErr = `upstream HTTP ${up.statusCode}`
+    }
+    return { ok: false, error: lastErr || 'upstream failed' }
+}
+
+// /ne/play/<id>, /qq/play/<mid>: cached on disk after a full play; on miss, an MP3 is relayed with the ID3 tag before
+// all of it and a FLAC with its metadata rebuilt (flacHead; as it is, should that fail), its frames following from where
+// the original's start (metaEnd). The byte ranges asked for are moved by the difference (servedRange), so seeking works,
+// and a HEAD gets the same length. Anything else is sent on to the service's address. Every kind has its cover saved
+// for the theme. What a stream is comes from its first bytes: the services' own types and names are not to be trusted
+// (NetEase has sent FLACs as audio/mpeg, which foobar2000 then opens with its MP3 decoder; QQ Music may call an MP3
 // application/x-www-form-urlencoded).
 async function play(src, id, req, res) {
-    const s = src === 'qq' ? await qq.stream(id) : await stream(id)
-    if (!s.url) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end(`no stream (${s.code || '?'})`); return }
-    // (the song's details asked for once, however many of the steps below need them)
     const name = src === 'qq' ? 'qq-' + id : id
     let asked = null
     const meta = () => asked || (asked = src === 'qq' ? qq.meta(id) : neMeta(id))
+
+    // Local disk cache hit: serve directly with zero upstream bandwidth.
+    const cached = getCachedFile(name)
+    if (cached) {
+        saveArt(name, meta)
+        const N = cached.size
+        const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '')
+        let a = 0, b = N - 1
+        if (m) { if (m[1] === '') a = Math.max(0, N - +m[2]); else { a = +m[1]; if (m[2]) b = Math.min(+m[2], N - 1) } }
+        if (a > b || a >= N) { res.writeHead(416, { 'Content-Range': `bytes */${N}` }); res.end(); return }
+        res.writeHead(m ? 206 : 200, {
+            'Content-Type': cached.kind === 'mp3' ? 'audio/mpeg' : 'audio/flac',
+            'Accept-Ranges': 'bytes',
+            'Content-Length': b - a + 1,
+            'X-Audio-Cache': 'HIT',
+            ...(m ? { 'Content-Range': `bytes ${a}-${b}/${N}` } : {}),
+        })
+        if (req.method === 'HEAD') { res.end(); return }
+        const rs = fs.createReadStream(cached.path, { start: a, end: b })
+        rs.on('error', () => { if (!res.destroyed) res.destroy() })
+        rs.pipe(res)
+        res.on('close', () => { if (!res.writableEnded) rs.destroy() })
+        return
+    }
+
+    let s = await getStream(src, id)
+    if (!s || !s.url) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end(`no stream (${s && s.code || '?'})`); return }
     saveArt(name, meta)   // (not waited for here: the tag or the metadata below waits for it, a redirect does not)
     if (!s.size) {
-        const r = await fetchRange(s.url, 'bytes=0-3')
-        const head = await new Promise(ok => {   // (its first 4 bytes only, should the server send all of it)
-            const c = [], done = () => { r.destroy(); ok(Buffer.concat(c)) }
-            r.on('data', b => { c.push(b); if (Buffer.concat(c).length >= 4) done() }); r.on('end', done); r.on('error', done)
-        })
-        if (r.statusCode !== 206 && r.statusCode !== 200) { s.until = 0; res.writeHead(502, { 'Content-Type': 'text/plain' }); res.end(`stream refused (${r.statusCode})`); return }
-        const total = /\/(\d+)$/.exec(r.headers['content-range'] || '')
-        s.size = total ? +total[1] : r.statusCode === 200 ? +(r.headers['content-length'] || 0) : 0
-        s.kind = head.subarray(0, 4).toString('latin1') === 'fLaC' ? 'flac'
-            : head.subarray(0, 3).toString('latin1') === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0) ? 'mp3' : ''
+        const pr = await probeStream(src, id, s)
+        if (!pr.ok) { res.writeHead(pr.status || 502, { 'Content-Type': 'text/plain' }); res.end(pr.error); return }
+        s = pr.s
     }
     if (!s.kind || !s.size) { res.writeHead(302, { Location: s.url }); res.end(); return }
     // what is served: head, then the original from skip on
@@ -615,18 +845,82 @@ async function play(src, id, req, res) {
     let a = 0, b = N - 1
     if (m) { if (m[1] === '') a = Math.max(0, N - +m[2]); else { a = +m[1]; if (m[2]) b = Math.min(+m[2], N - 1) } }
     if (a > b || a >= N) { res.writeHead(416, { 'Content-Range': `bytes */${N}` }); res.end(); return }
-    res.writeHead(m ? 206 : 200, { 'Content-Type': s.kind === 'mp3' ? 'audio/mpeg' : 'audio/flac', 'Accept-Ranges': 'bytes', 'Content-Length': b - a + 1, ...(m ? { 'Content-Range': `bytes ${a}-${b}/${N}` } : {}) })
-    if (req.method === 'HEAD') { res.end(); return }
     const part = servedRange(a, b, H, skip)
+    const headers = { 'Content-Type': s.kind === 'mp3' ? 'audio/mpeg' : 'audio/flac', 'Accept-Ranges': 'bytes', 'Content-Length': b - a + 1, ...(m ? { 'Content-Range': `bytes ${a}-${b}/${N}` } : {}) }
+    if (req.method === 'HEAD' || !part.orig) {
+        res.writeHead(m ? 206 : 200, headers)
+        if (req.method !== 'HEAD' && part.head) res.write(head.subarray(part.head[0], part.head[1]))
+        res.end()
+        return
+    }
+    // Open upstream BEFORE sending headers so a stale URL / CDN hiccup can refresh and retry transparently.
+    const opened = await openUpstreamRange(src, id, s, part.orig[0], part.orig[1])
+    if (!opened.ok) { res.writeHead(502, { 'Content-Type': 'text/plain' }); res.end(opened.error); return }
+    const up = opened.up
+    s = opened.s
+    res.writeHead(m ? 206 : 200, headers)
     if (part.head) res.write(head.subarray(part.head[0], part.head[1]))
-    if (!part.orig) { res.end(); return }
-    // (the headers are out: a failure from here on can only close the connection)
-    let up
-    try { up = await fetchRange(s.url, `bytes=${part.orig[0]}-${part.orig[1]}`) } catch (e) { s.until = 0; res.destroy(); return }
-    // (a whole answer is only right from the start: past it, it would put the wrong bytes where these go)
-    if (up.statusCode !== 206 && !(up.statusCode === 200 && part.orig[0] === 0 && part.orig[1] === s.size - 1)) { up.resume(); s.until = 0; res.destroy(); return }   // (gone stale: asked anew next time)
+
+    // Tee full plays to disk cache atomically (head + original bytes[skip..size-1]).
+    const canCache = CACHE_MAX_BYTES > 0 && (s.kind === 'mp3' || s.kind === 'flac')
+        && part.orig[0] === skip && part.orig[1] === s.size - 1
+        && !cacheWriting.has(name) && N <= CACHE_MAX_BYTES
+    let ws = null, partFile = '', finalFile = '', cacheFailed = false, upEnded = false, origBytes = 0
+    const abortCache = () => {
+        if (!ws) return
+        cacheFailed = true
+        const oldWs = ws, oldPart = partFile
+        ws = null
+        cacheWriting.delete(name)
+        try { oldWs.destroy() } catch (e) { /* ignore */ }
+        try { if (oldPart && fs.existsSync(oldPart)) fs.unlinkSync(oldPart) } catch (e) { /* ignore */ }
+    }
+    if (canCache) {
+        try {
+            fs.mkdirSync(CACHE, { recursive: true })
+            cacheWriting.add(name)
+            partFile = path.join(CACHE, `${name}.${s.kind}.${process.pid}.${Date.now()}.part`)
+            finalFile = path.join(CACHE, `${name}.${s.kind}`)
+            ws = fs.createWriteStream(partFile)
+            ws.on('error', abortCache)
+            if (head.length) ws.write(head)
+        } catch (e) { abortCache() }
+    }
+
+    up.on('data', chunk => {
+        if (ws && !cacheFailed) {
+            origBytes += chunk.length
+            try { ws.write(chunk) } catch (e) { abortCache() }
+        }
+    })
+    up.on('error', () => {
+        s.until = 0
+        abortCache()
+        if (!res.destroyed) res.destroy()
+    })
+    up.on('end', () => {
+        upEnded = true
+        if (!ws || cacheFailed) return
+        if (origBytes !== s.size - skip) { abortCache(); return }
+        const doneWs = ws, donePart = partFile, doneFinal = finalFile
+        ws = null
+        doneWs.end(() => {
+            try {
+                const st = fs.statSync(donePart)
+                if (st.size === N) { fs.renameSync(donePart, doneFinal); pruneCache() }
+                else fs.unlinkSync(donePart)
+            } catch (e) {
+                try { if (fs.existsSync(donePart)) fs.unlinkSync(donePart) } catch (x) { /* ignore */ }
+            } finally { cacheWriting.delete(name) }
+        })
+    })
     up.pipe(res)
-    req.on('close', () => up.destroy())
+    res.on('close', () => {
+        if (!res.writableEnded) {
+            up.destroy()
+            if (!upEnded) abortCache()
+        }
+    })
 }
 
 http.createServer(async (req, res) => {
