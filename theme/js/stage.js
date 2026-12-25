@@ -313,6 +313,7 @@ onMessage("state", () => {
     onlineShown(STATE.view === "online");
     if (on) clock.wake();
     if (STATE.view !== "lyrics" && LYR_PICK.open) closeLyricsPicker();
+    if ((STATE.view !== "lyrics" || STATE.mini) && LYR_SCROLL.drag) lyrDragEnd();
     if (visible()) { loadTrack(); clock.wake(); }
     if (STATE.mini !== miniWas) { miniWas = STATE.mini; if (STATE.mini) { loadTrack(); clock.wake(); } }
     window.Repaint();
@@ -1067,12 +1068,13 @@ function drawAlert(gr, g, a) {
 function lyrScrollReset() { LYR_SCROLL.n = 0; LYR_SCROLL.px = 0; LYR_SCROLL.drag = null; lyrOff.x = lyrOff.v = 0; }
 function lyrScrollFit(len, sung) {
     const S = LYR_SCROLL, pitch = dp(58), lo = -sung, hi = len - 1 - sung;
-    while (S.px > pitch / 2) { S.px -= pitch; S.n -= 1; }
-    while (S.px < -pitch / 2) { S.px += pitch; S.n += 1; }
+    while (S.px > pitch / 2 && S.n > lo) { S.px -= pitch; S.n -= 1; }
+    while (S.px < -pitch / 2 && S.n < hi) { S.px += pitch; S.n += 1; }
     S.n = clamp(S.n, lo, hi);
     if (S.n === lo && S.px > 0) S.px = 0;
     if (S.n === hi && S.px < 0) S.px = 0;
 }
+const inLyricsBox = (x, y) => { const g = lyricsGeom(); return x >= g.x0 && x <= g.x1 && y >= dp(76) && y <= H - dp(70); };
 const lyrSung = L => Math.max(0, lyricIndex(L, fb.IsPlaying ? fb.PlaybackTime : 0));
 function lyrDragStart(y) { LYR_SCROLL.drag = { y0: y, y, t: performance.now(), v: 0, moved: false, sung: 0 }; }
 // true while the drag lives; a press that has not moved yet only waits for the click on the line it began on
@@ -1080,15 +1082,17 @@ function lyrDragMove(y) {
     const d = LYR_SCROLL.drag, L = T.lyrics && T.lyrics.lines;
     if (!d) return false;
     if (!L) { LYR_SCROLL.drag = null; LYR_SCROLL.px = 0; return false; }
+    const now = performance.now();
+    let first = false;
     if (!d.moved) {
         if (Math.abs(y - d.y0) < dp(4)) return true;
         // a slide in progress (a line just changed) is taken into the drag, so the lines stay where they show
-        d.moved = true; hover = null;
+        d.moved = true; first = true; hover = null;
         LYR_SCROLL.px += lyrOff.x; lyrOff.x = lyrOff.v = 0;
-        d.y = d.y0; d.t = performance.now();
+        d.y = d.y0;
     }
-    const now = performance.now(), dt = Math.max(1, now - d.t), dy = y - d.y, sung = lyrSung(L);
-    d.v = d.v * .6 + (dy / dt) * .4;   // px per ms, smoothed
+    const dt = Math.max(1, now - d.t), dy = y - d.y, sung = lyrSung(L);
+    if (!first) d.v = d.v * .6 + (dy / dt) * .4;   // px per ms, smoothed
     d.y = y; d.t = now; d.sung = sung;
     LYR_SCROLL.px += dy;
     lyrScrollFit(L.length, sung);
@@ -1135,7 +1139,7 @@ function on_mouse_lbtn_down(x, y, mask) {
     }
     if (LYR_PICK.focus && (!a || a.id !== "lyr-pick-field")) { focusLyricsPickField(false); window.Repaint(); }
     // the lyrics held: a drag scrolls them (a press that does not move is still the click on the line, in lbtn_up)
-    if (STATE.view === "lyrics" && a && a.id === "lyric" && T.lyrics) { lyrDragStart(y); return; }
+    if (STATE.view === "lyrics" && !LYR_PICK.open && T.lyrics && ((a && a.id === "lyric") || (!a && inLyricsBox(x, y)))) { lyrDragStart(y); return; }
     // a press on a control: no double-click on a case can follow from an earlier click (archiveDoubleClick)
     if (a && STATE.view === "archive") AR.lastClick = null;
     if (STATE.view === "style") styleDown(x, a, mask, y);
@@ -1153,7 +1157,7 @@ function on_mouse_move(x, y, mask) {
     }
     // (a drag whose button went up outside the panel ends at the next move)
     if (LYR_SCROLL.drag) {
-        if (mask & 0x0001) { lyrDragMove(y); window.SetCursor(32645); } else lyrDragEnd();
+        if (STATE.view === "lyrics" && (mask & 0x0001)) { lyrDragMove(y); window.SetCursor(32645); } else lyrDragEnd();
         return;
     }
     if (GRID.drag) { if (mask & 0x0001) gridBarMove(y); else gridBarUp(); return; }
@@ -1214,6 +1218,7 @@ function on_mouse_wheel(step) {
         return;
     }
     if (STATE.view === "lyrics" && T.lyrics) {
+        if (LYR_SCROLL.drag) return;
         LYR_SCROLL.n -= step;
         LYR_SCROLL.until = performance.now() + LYR_BACK_MS;
         clock.wake(); window.Repaint();
